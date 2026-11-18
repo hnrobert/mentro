@@ -154,16 +154,53 @@ export async function login(
   return body;
 }
 
+export interface RegisterResponse {
+  user: { id: string; username: string; role: string; enabled: boolean };
+  accessToken?: string;
+  refreshToken?: string;
+  status: "created" | "verify" | "pending";
+}
+
 export async function register(
   username: string,
   password: string,
-): Promise<AuthResponse> {
-  const body = await api<AuthResponse>("/api/auth/register", {
+  email?: string,
+): Promise<RegisterResponse> {
+  const body = await api<RegisterResponse>("/api/auth/register", {
     method: "POST",
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, email: email || undefined }),
   });
-  saveAuth({ accessToken: body.accessToken, refreshToken: body.refreshToken });
+  if (body.accessToken && body.refreshToken) {
+    saveAuth({
+      accessToken: body.accessToken,
+      refreshToken: body.refreshToken,
+    });
+  }
   return body;
+}
+
+export async function verifyEmail(
+  username: string,
+  code: string,
+): Promise<RegisterResponse> {
+  const body = await api<RegisterResponse>("/api/auth/verify", {
+    method: "POST",
+    body: JSON.stringify({ username, code }),
+  });
+  if (body.accessToken && body.refreshToken) {
+    saveAuth({
+      accessToken: body.accessToken,
+      refreshToken: body.refreshToken,
+    });
+  }
+  return body;
+}
+
+export async function mailStatus(): Promise<{
+  mailEnabled: boolean;
+  requireApproval: boolean;
+}> {
+  return api("/api/auth/mail-status");
 }
 
 export async function logout(): Promise<void> {

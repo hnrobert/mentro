@@ -28,6 +28,9 @@ interface UserRow {
   role: string;
   enabled: boolean;
   createdAt: string;
+  email?: string | null;
+  emailVerified?: boolean;
+  approvalStatus?: string | null;
 }
 
 /** The tab IS the route — every settings page has its own URL, so
@@ -54,6 +57,8 @@ const users = ref<UserRow[]>([]);
 const newSourcePath = ref("");
 const allowRegistration = ref(true);
 const allowRegistrationSaved = ref(true);
+const requireApproval = ref(false);
+const requireApprovalSaved = ref(false);
 
 async function loadSources(): Promise<void> {
   try {
@@ -78,6 +83,10 @@ async function loadUsers(): Promise<void> {
     );
     allowRegistration.value = settings.allowRegistration;
     allowRegistrationSaved.value = settings.allowRegistration;
+    requireApproval.value =
+      (settings as unknown as { requireApproval?: boolean }).requireApproval ??
+      false;
+    requireApprovalSaved.value = requireApproval.value;
   } catch {
     /* admin only */
   }
@@ -121,7 +130,9 @@ async function removeSource(id: string): Promise<void> {
 const usersSaved = ref<UserRow[]>([]);
 
 const regDirty = computed(
-  () => allowRegistration.value !== allowRegistrationSaved.value,
+  () =>
+    allowRegistration.value !== allowRegistrationSaved.value ||
+    requireApproval.value !== requireApprovalSaved.value,
 );
 const usersDirty = computed(() =>
   users.value.some((u, i) => {
@@ -136,9 +147,13 @@ async function saveUsers(): Promise<boolean> {
     if (regDirty.value) {
       await api("/api/admin/settings", {
         method: "PATCH",
-        body: JSON.stringify({ allowRegistration: allowRegistration.value }),
+        body: JSON.stringify({
+          allowRegistration: allowRegistration.value,
+          requireApproval: requireApproval.value,
+        }),
       });
       allowRegistrationSaved.value = allowRegistration.value;
+      requireApprovalSaved.value = requireApproval.value;
     }
     for (let i = 0; i < users.value.length; i++) {
       const u = users.value[i]!;
@@ -162,6 +177,7 @@ async function saveUsers(): Promise<boolean> {
 
 function discardUsers(): void {
   allowRegistration.value = allowRegistrationSaved.value;
+  requireApproval.value = requireApprovalSaved.value;
   users.value = JSON.parse(JSON.stringify(usersSaved.value));
 }
 
@@ -177,6 +193,21 @@ async function resetPassword(u: UserRow): Promise<void> {
       method: "POST",
       body: JSON.stringify({ newPassword: pw }),
     });
+  } catch (err) {
+    toast.error(String(err));
+  }
+}
+
+async function approveUserRow(u: UserRow, approve: boolean): Promise<void> {
+  try {
+    await api(`/api/admin/users/${u.id}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ approve }),
+    });
+    u.approvalStatus = approve ? "approved" : "rejected";
+    toast.success(
+      approve ? `${u.username} approved` : `${u.username} rejected`,
+    );
   } catch (err) {
     toast.error(String(err));
   }
@@ -412,6 +443,14 @@ function discardModels(): void {
 }
 
 // --- translation tab -------------------------------------------------------
+
+interface RegistrationSettings {
+  allowRegistration: boolean;
+  requireApproval: boolean;
+  mailWebhookUrl: string;
+  mailFromAddress: string;
+  mailPreset: string;
+}
 
 interface TranslateSettings {
   translateEnabledLangs: string[];
@@ -703,9 +742,16 @@ function moveBackend(i: number, dir: -1 | 1): void {
     </template>
 
     <template v-else-if="tab === 'users'">
-      <label class="mb-4 flex items-center gap-2 text-sm">
+      <label class="mb-1 flex items-center gap-2 text-sm">
         <input v-model="allowRegistration" type="checkbox" />
         Allow new user registration
+      </label>
+      <label
+        class="mb-1 flex items-center gap-2 pl-6 text-sm"
+        :class="allowRegistration ? '' : 'pointer-events-none opacity-40'"
+      >
+        <input v-model="requireApproval" type="checkbox" />
+        Require admin approval after registration
       </label>
       <div class="space-y-2">
         <div
@@ -713,10 +759,26 @@ function moveBackend(i: number, dir: -1 | 1): void {
           :key="u.id"
           class="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm"
         >
-          <div>
+          <div class="min-w-0">
             <p class="font-medium">{{ u.username }}</p>
-            <p class="text-xs text-muted-foreground">
+            <p class="truncate text-xs text-muted-foreground">
               {{ u.role }} · {{ u.enabled ? "enabled" : "disabled" }}
+              <span v-if="u.email" class="ml-1">· {{ u.email }}</span>
+              <span
+                v-if="u.approvalStatus === 'pending'"
+                class="ml-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-amber-600"
+                >pending</span
+              >
+              <span
+                v-else-if="u.approvalStatus === 'rejected'"
+                class="ml-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-destructive"
+                >rejected</span
+              >
+              <span
+                v-if="u.email && !u.emailVerified"
+                class="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                >unverified</span
+              >
             </p>
           </div>
           <div class="flex shrink-0 items-center gap-4">
@@ -754,6 +816,24 @@ function moveBackend(i: number, dir: -1 | 1): void {
             </label>
           </div>
           <div class="flex shrink-0 gap-1">
+            <Button
+              v-if="u.approvalStatus === 'pending'"
+              variant="ghost"
+              size="sm"
+              class="text-emerald-600 hover:text-emerald-700"
+              @click="approveUserRow(u, true)"
+            >
+              Approve
+            </Button>
+            <Button
+              v-if="u.approvalStatus === 'pending'"
+              variant="ghost"
+              size="sm"
+              class="text-destructive"
+              @click="approveUserRow(u, false)"
+            >
+              Reject
+            </Button>
             <Button variant="ghost" size="sm" @click="resetPassword(u)">
               Reset Password
             </Button>

@@ -8,6 +8,7 @@ import { HiddenSlides1790664873335 } from "./1790664873335-HiddenSlides";
 import { Translation1794765149835 } from "./1794765149835-Translation";
 import { ModelRegistry1794935578174 } from "./1794935578174-ModelRegistry";
 import { DirGroups1795009964258 } from "./1795009964258-DirGroups";
+import { EmailVerification1795024643970 } from "./1795024643970-EmailVerification";
 import { Init1766000000000 } from "./1766000000000-Init";
 
 // The DataSource option is cast at the consumption site (see data-source):
@@ -25,4 +26,5 @@ export const migrations = [
   Translation1794765149835,
   ModelRegistry1794935578174,
   DirGroups1795009964258,
+  EmailVerification1795024643970,
 ];

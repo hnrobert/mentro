@@ -16,6 +16,7 @@ import {
 } from "../translate/service";
 import { adminGuard, authGuard, contentAdminGuard } from "../auth/guards";
 import { ServiceError } from "../lib/errors";
+import { approveUser } from "../services/auth.service";
 import {
   createUserGroup,
   listPermissions,
@@ -50,6 +51,9 @@ export function registerAdminRoutes(
       enabled: u.enabled,
       createdAt: u.createdAt,
       lastLoginAt: u.lastLoginAt,
+      email: u.email ?? null,
+      emailVerified: u.emailVerified,
+      approvalStatus: u.approvalStatus ?? null,
     })),
   }));
 
@@ -81,6 +85,16 @@ export function registerAdminRoutes(
     guarded,
     async (request) => {
       await removeUser(request.user!.id, request.params.id);
+      return { ok: true };
+    },
+  );
+
+  // Approve / reject a pending registration.
+  app.post<{ Params: { id: string }; Body: { approve?: boolean } }>(
+    "/api/admin/users/:id/approve",
+    guarded,
+    async (request) => {
+      await approveUser(request.params.id, request.body?.approve !== false);
       return { ok: true };
     },
   );

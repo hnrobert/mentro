@@ -10,23 +10,43 @@ import {
   me,
   refresh,
   register,
+  verifyEmail,
   type AuthDeps,
 } from "../services/auth.service";
 
 export type { AuthDeps };
 
 export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps) {
-  app.post<{ Body: { username?: string; password?: string } }>(
+  app.post<{ Body: { username?: string; password?: string; email?: string } }>(
     "/api/auth/register",
     async (request, reply) => {
       const out = await register(
         deps,
         request.body?.username,
         request.body?.password,
+        request.body?.email,
       );
       return reply.code(201).send(out);
     },
   );
+
+  // Email verification: submit the 6-digit code.
+  app.post<{ Body: { username?: string; code?: string } }>(
+    "/api/auth/verify",
+    async (request) =>
+      verifyEmail(deps, request.body?.username ?? "", request.body?.code ?? ""),
+  );
+
+  // Public: is email verification available (mail webhook configured)?
+  app.get("/api/auth/mail-status", async () => {
+    const { mailConfigured } = await import("../services/mail.service");
+    const { getSettings } = await import("../services/settings.service");
+    const s = await getSettings();
+    return {
+      mailEnabled: await mailConfigured(),
+      requireApproval: s.requireApproval,
+    };
+  });
 
   app.post<{ Body: { username?: string; password?: string } }>(
     "/api/auth/login",

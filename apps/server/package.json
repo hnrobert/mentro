@@ -25,6 +25,7 @@
     "@mentro/protocol": "workspace:*",
     "argon2": "^0.44.0",
     "better-sqlite3": "^12.11.1",
+    "email-poster": "^0.3.9",
     "fastify": "^5.6.0",
     "jieba-wasm": "^2.4.0",
     "jose": "^6.1.0",
@@ -36,9 +37,9 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.5.0",
     "@types/ws": "^8.18.1",
+    "prettier": "^3.6.2",
     "tsup": "^8.5.1",
     "typescript": "^5.9.0",
-    "vitest": "^3.2.0",
-    "prettier": "^3.6.2"
+    "vitest": "^3.2.0"
   }
 }

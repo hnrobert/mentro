@@ -11,6 +11,12 @@ export interface GlossaryEntry {
 
 export interface Settings {
   allowRegistration: boolean;
+  /** When true, new registrations require admin approval after email verification. */
+  requireApproval: boolean;
+  /** email-poster webhook URL (empty = email disabled, verification skipped). */
+  mailWebhookUrl: string;
+  mailFromAddress: string;
+  mailPreset: string;
   /** Extra translation targets beyond the always-on zh<->en pair
    *  (subset of EXTRA_LANGS). */
   translateEnabledLangs: string[];
@@ -44,6 +50,10 @@ const MASKED_KEYS = [
 
 const DEFAULTS: Settings = {
   allowRegistration: true,
+  requireApproval: false,
+  mailWebhookUrl: "",
+  mailFromAddress: "",
+  mailPreset: "generic",
   translateEnabledLangs: [],
   translateBackendOrder: ["llm", "deepl", "baidu", "google", "libre"],
   translateRatePerMin: 30,
@@ -81,6 +91,18 @@ export async function getSettings(): Promise<Settings> {
     switch (row.key) {
       case "allowRegistration":
         out.allowRegistration = row.value === "true";
+        break;
+      case "requireApproval":
+        out.requireApproval = row.value === "true";
+        break;
+      case "mailWebhookUrl":
+        out.mailWebhookUrl = row.value;
+        break;
+      case "mailFromAddress":
+        out.mailFromAddress = row.value;
+        break;
+      case "mailPreset":
+        out.mailPreset = row.value;
         break;
       case "translateEnabledLangs":
         out.translateEnabledLangs = decodeValue(row.value, []);

@@ -31,4 +31,25 @@ export class User {
   /** Preferred AI model (llm_endpoints.id); null = site default. */
   @Column({ name: "llm_endpoint_id", type: "text", nullable: true })
   llmEndpointId!: string | null;
+
+  /** Email for verification + notifications; null when not provided. */
+  @Column({ type: "text", nullable: true })
+  email!: string | null;
+
+  /** Email verification completed. */
+  @Column({
+    name: "email_verified",
+    type: "boolean",
+    nullable: false,
+    default: false,
+  })
+  emailVerified!: boolean;
+
+  /** 6-digit code sent to the user's email; null after verified/expired. */
+  @Column({ name: "verification_code", type: "text", nullable: true })
+  verificationCode!: string | null;
+
+  /** Admin approval: 'pending' | 'approved' | 'rejected' | null (no workflow). */
+  @Column({ name: "approval_status", type: "text", nullable: true })
+  approvalStatus!: string | null;
 }
