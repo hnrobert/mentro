@@ -341,9 +341,12 @@ onUnmounted(() => {
         <div class="min-h-0 flex-1">
           <RouterView @library-changed="refreshCount" />
         </div>
-        <SiteFooter />
       </div>
     </main>
+
+    <SiteFooter />
+
+    <LanguageSwitcher />
 
     <Toaster
       position="top-right"

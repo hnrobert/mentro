@@ -639,9 +639,17 @@ onMounted(() => {
             :style="gridStyle"
             @click="openDetail(a)"
           >
-            <span class="truncate font-medium">{{
-              a.path.split("/").pop()
-            }}</span>
+            <span class="flex min-w-0 flex-col">
+              <span class="truncate font-medium">{{
+                a.path.split("/").pop()
+              }}</span>
+              <span
+                v-if="a.path.includes('/')"
+                class="truncate text-[11px] text-muted-foreground"
+              >
+                {{ a.path.split("/").slice(0, -1).join(" / ") }}
+              </span>
+            </span>
             <span class="flex justify-center">
               <span class="rounded bg-muted px-1.5 py-0.5 text-xs">
                 {{ kindLabel(a.kind) }}

@@ -13,6 +13,7 @@ import {
   FileText,
   Library,
   Search,
+  RotateCcw,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -525,8 +526,23 @@ async function pickModel(id: string): Promise<void> {
       body: JSON.stringify({ endpointId: id || null }),
     });
     toast.success("AI model updated");
+    // Re-generate with the new model if an answer is already showing
+    // (the model picker takes effect on the NEXT generation, and there
+    // is nothing to wait for — regenerate now).
+    if (aiText.value || aiError.value) {
+      regenerateAi();
+    }
   } catch (err) {
     toast.error(String(err));
+  }
+}
+
+/** Re-run the current AI card with the CURRENT model selection (the
+ *  one the user just picked from the dropdown). */
+function regenerateAi(): void {
+  if (!aiBusy.value) {
+    aiRated.value = null;
+    void runAi(aiTarget.value ? "deepread" : "summarize");
   }
 }
 
@@ -878,6 +894,15 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
           >
             <Square class="h-3 w-3" />
             Stop
+          </button>
+          <button
+            v-else-if="aiText || aiError"
+            class="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            title="Regenerate with the selected model"
+            @click="regenerateAi"
+          >
+            <RotateCcw class="h-3 w-3" />
+            Retry
           </button>
           <template v-else-if="aiText && !aiError">
             <button
