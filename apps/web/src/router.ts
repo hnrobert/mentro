@@ -49,6 +49,11 @@ const router = createRouter({
       name: "settings-models",
       component: () => import("@/views/SettingsView.vue"),
     },
+    {
+      path: "/settings/registration",
+      name: "settings-registration",
+      component: () => import("@/views/SettingsView.vue"),
+    },
   ],
 });
 

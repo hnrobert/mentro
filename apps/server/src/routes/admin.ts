@@ -89,6 +89,27 @@ export function registerAdminRoutes(
     },
   );
 
+  // Send a test email using the configured webhook.
+  app.post("/api/admin/mail-test", guarded, async (_request, reply) => {
+    const { getSettings } = await import("../services/settings.service");
+    const { sendVerificationEmail, mailConfigured } =
+      await import("../services/mail.service");
+    const s = await getSettings();
+    if (!s.mailWebhookUrl.trim() || !s.mailFromAddress.trim()) {
+      return reply
+        .code(400)
+        .send({ error: "mail not configured (webhook URL + from address)" });
+    }
+    // Send a test code to the from-address itself.
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const ok = await sendVerificationEmail(
+      s.mailFromAddress.trim(),
+      code,
+      "admin-test",
+    );
+    return { ok, mailConfigured: await mailConfigured() };
+  });
+
   // Approve / reject a pending registration.
   app.post<{ Params: { id: string }; Body: { approve?: boolean } }>(
     "/api/admin/users/:id/approve",

@@ -36,17 +36,18 @@ interface UserRow {
 /** The tab IS the route — every settings page has its own URL, so
  *  refresh/back/forward land on the same tab instead of bouncing to
  *  the default. Tab buttons navigate; no local tab state to drift. */
-const tab = computed<"sources" | "users" | "groups" | "translation" | "models">(
-  () =>
-    route.name === "settings-users"
-      ? "users"
-      : route.name === "settings-groups"
-        ? "groups"
-        : route.name === "settings-translation"
-          ? "translation"
-          : route.name === "settings-models"
-            ? "models"
-            : "sources",
+const tab = computed<
+  "sources" | "users" | "groups" | "translation" | "models" | "registration"
+>(() =>
+  route.name === "settings-users"
+    ? "users"
+    : route.name === "settings-groups"
+      ? "groups"
+      : route.name === "settings-translation"
+        ? "translation"
+        : route.name === "settings-models"
+          ? "models"
+          : "sources",
 );
 
 function navTab(name: string): void {
@@ -59,6 +60,102 @@ const allowRegistration = ref(true);
 const allowRegistrationSaved = ref(true);
 const requireApproval = ref(false);
 const requireApprovalSaved = ref(false);
+const mailWebhookUrl = ref("");
+const mailFromAddress = ref("");
+const mailPreset = ref("generic");
+const regSettingsSaved = ref({
+  allowRegistration: true,
+  requireApproval: false,
+  mailWebhookUrl: "",
+  mailFromAddress: "",
+  mailPreset: "generic",
+});
+const regSettingsDirty = computed(() => {
+  return (
+    allowRegistration.value !== regSettingsSaved.value.allowRegistration ||
+    requireApproval.value !== regSettingsSaved.value.requireApproval ||
+    mailWebhookUrl.value !== regSettingsSaved.value.mailWebhookUrl ||
+    mailFromAddress.value !== regSettingsSaved.value.mailFromAddress ||
+    mailPreset.value !== regSettingsSaved.value.mailPreset
+  );
+});
+
+async function loadRegistrationSettings(): Promise<void> {
+  try {
+    const s = await api<{
+      allowRegistration: boolean;
+      requireApproval?: boolean;
+      mailWebhookUrl?: string;
+      mailFromAddress?: string;
+      mailPreset?: string;
+    }>("/api/admin/settings");
+    allowRegistration.value = s.allowRegistration;
+    requireApproval.value = s.requireApproval ?? false;
+    mailWebhookUrl.value = s.mailWebhookUrl ?? "";
+    mailFromAddress.value = s.mailFromAddress ?? "";
+    mailPreset.value = s.mailPreset ?? "generic";
+    regSettingsSaved.value = {
+      allowRegistration: s.allowRegistration,
+      requireApproval: s.requireApproval ?? false,
+      mailWebhookUrl: mailWebhookUrl.value,
+      mailFromAddress: mailFromAddress.value,
+      mailPreset: mailPreset.value,
+    };
+  } catch (err) {
+    toast.error(String(err));
+  }
+}
+
+async function saveRegistrationSettings(): Promise<boolean> {
+  try {
+    await api("/api/admin/settings", {
+      method: "PATCH",
+      body: JSON.stringify({
+        allowRegistration: allowRegistration.value,
+        requireApproval: requireApproval.value,
+        mailWebhookUrl: mailWebhookUrl.value,
+        mailFromAddress: mailFromAddress.value,
+        mailPreset: mailPreset.value,
+      }),
+    });
+    regSettingsSaved.value = {
+      allowRegistration: allowRegistration.value,
+      requireApproval: requireApproval.value,
+      mailWebhookUrl: mailWebhookUrl.value,
+      mailFromAddress: mailFromAddress.value,
+      mailPreset: mailPreset.value,
+    };
+    toast.success("Registration settings saved");
+    return true;
+  } catch (err) {
+    toast.error(String(err));
+    return false;
+  }
+}
+
+function discardRegistrationSettings(): void {
+  allowRegistration.value = regSettingsSaved.value.allowRegistration;
+  requireApproval.value = regSettingsSaved.value.requireApproval;
+  mailWebhookUrl.value = regSettingsSaved.value.mailWebhookUrl;
+  mailFromAddress.value = regSettingsSaved.value.mailFromAddress;
+  mailPreset.value = regSettingsSaved.value.mailPreset;
+}
+
+async function sendTestEmail(): Promise<void> {
+  if (!mailFromAddress.value.trim()) {
+    toast.error("Set a from-address first (save if needed)");
+    return;
+  }
+  try {
+    await api("/api/admin/mail-test", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    toast.success("Test email sent");
+  } catch (err) {
+    toast.error(String(err));
+  }
+}
 
 async function loadSources(): Promise<void> {
   try {
@@ -82,11 +179,6 @@ async function loadUsers(): Promise<void> {
       "/api/admin/settings",
     );
     allowRegistration.value = settings.allowRegistration;
-    allowRegistrationSaved.value = settings.allowRegistration;
-    requireApproval.value =
-      (settings as unknown as { requireApproval?: boolean }).requireApproval ??
-      false;
-    requireApprovalSaved.value = requireApproval.value;
   } catch {
     /* admin only */
   }
@@ -140,21 +232,10 @@ const usersDirty = computed(() =>
     return snap && (snap.role !== u.role || snap.enabled !== u.enabled);
   }),
 );
-const accountDirty = computed(() => regDirty.value || usersDirty.value);
+const accountDirty = computed(() => usersDirty.value);
 
 async function saveUsers(): Promise<boolean> {
   try {
-    if (regDirty.value) {
-      await api("/api/admin/settings", {
-        method: "PATCH",
-        body: JSON.stringify({
-          allowRegistration: allowRegistration.value,
-          requireApproval: requireApproval.value,
-        }),
-      });
-      allowRegistrationSaved.value = allowRegistration.value;
-      requireApprovalSaved.value = requireApproval.value;
-    }
     for (let i = 0; i < users.value.length; i++) {
       const u = users.value[i]!;
       const snap = usersSaved.value[i];
@@ -176,8 +257,6 @@ async function saveUsers(): Promise<boolean> {
 }
 
 function discardUsers(): void {
-  allowRegistration.value = allowRegistrationSaved.value;
-  requireApproval.value = requireApprovalSaved.value;
   users.value = JSON.parse(JSON.stringify(usersSaved.value));
 }
 
@@ -314,6 +393,9 @@ onMounted(() => {
   }
   if (auth.user?.role === "super_admin" && tab.value === "models") {
     void loadModels();
+  }
+  if (auth.user?.role === "super_admin" && tab.value === "registration") {
+    void loadRegistrationSettings();
   }
 });
 
@@ -603,6 +685,19 @@ function moveBackend(i: number, dir: -1 | 1): void {
       <button
         v-if="auth.user?.role === 'super_admin'"
         class="rounded px-3 py-1.5 text-sm transition-colors hover:bg-accent"
+        :class="tab === 'registration' ? 'bg-accent font-medium' : ''"
+        @click="
+          () => {
+            navTab('settings-registration');
+            void loadRegistrationSettings();
+          }
+        "
+      >
+        Registration
+      </button>
+      <button
+        v-if="auth.user?.role === 'super_admin'"
+        class="rounded px-3 py-1.5 text-sm transition-colors hover:bg-accent"
         :class="tab === 'translation' ? 'bg-accent font-medium' : ''"
         @click="
           () => {
@@ -742,17 +837,6 @@ function moveBackend(i: number, dir: -1 | 1): void {
     </template>
 
     <template v-else-if="tab === 'users'">
-      <label class="mb-1 flex items-center gap-2 text-sm">
-        <input v-model="allowRegistration" type="checkbox" />
-        Allow new user registration
-      </label>
-      <label
-        class="mb-1 flex items-center gap-2 pl-6 text-sm"
-        :class="allowRegistration ? '' : 'pointer-events-none opacity-40'"
-      >
-        <input v-model="requireApproval" type="checkbox" />
-        Require admin approval after registration
-      </label>
       <div class="space-y-2">
         <div
           v-for="u in users"
@@ -854,6 +938,91 @@ function moveBackend(i: number, dir: -1 | 1): void {
         :dirty="accountDirty"
         :on-save="saveUsers"
         :on-discard="discardUsers"
+        :sidebar-inset="false"
+        save-shortcut
+      />
+    </template>
+
+    <!-- Registration tab (policy + email verification config) -->
+    <template v-else-if="tab === 'registration'">
+      <p class="mb-4 text-xs text-muted-foreground">
+        Registration policy and email verification. Email verification is active
+        when a webhook URL and from-address are set; the approval workflow
+        applies after verification (or immediately when email is disabled).
+      </p>
+
+      <!-- Registration Policy -->
+      <div class="mb-5">
+        <h3 class="mb-2 text-sm font-semibold">Registration Policy</h3>
+        <label class="mb-2 flex items-center gap-2 text-sm">
+          <input v-model="allowRegistration" type="checkbox" class="h-4 w-4" />
+          Allow new user registration
+        </label>
+        <label
+          class="flex items-center gap-2 pl-6 text-sm"
+          :class="allowRegistration ? '' : 'pointer-events-none opacity-40'"
+        >
+          <input v-model="requireApproval" type="checkbox" class="h-4 w-4" />
+          Require admin approval after registration
+        </label>
+      </div>
+
+      <!-- Email Verification (email-poster webhook) -->
+      <div class="mb-5">
+        <h3 class="mb-2 text-sm font-semibold">Email Verification</h3>
+        <div class="grid grid-cols-1 gap-3">
+          <label class="text-xs text-muted-foreground">
+            Mail Webhook URL
+            <Input
+              v-model="mailWebhookUrl"
+              class="mt-1 h-8"
+              placeholder="https://smtogo.example.com/api/mail"
+              type="url"
+            />
+          </label>
+          <label class="text-xs text-muted-foreground">
+            From Address
+            <Input
+              v-model="mailFromAddress"
+              class="mt-1 h-8"
+              placeholder="noreply@example.com"
+              type="email"
+            />
+          </label>
+          <label class="text-xs text-muted-foreground">
+            Preset (webhook format)
+            <select
+              v-model="mailPreset"
+              class="mt-1 block h-8 w-40 rounded-md border border-input bg-background px-2 text-sm"
+            >
+              <option value="generic">generic (from/to/subject/html)</option>
+              <option value="smtogo">smtogo (from/to/subject/html)</option>
+            </select>
+          </label>
+        </div>
+        <div class="mt-3 flex items-center gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            :disabled="!mailWebhookUrl.trim() || !mailFromAddress.trim()"
+            @click="sendTestEmail"
+          >
+            Send Test Email
+          </Button>
+          <span class="text-[11px] text-muted-foreground">
+            {{
+              mailWebhookUrl && mailFromAddress
+                ? "Verification active"
+                : "Verification disabled"
+            }}
+          </span>
+        </div>
+      </div>
+
+      <GuardedSave
+        :dirty="regSettingsDirty"
+        :on-save="saveRegistrationSettings"
+        :on-discard="discardRegistrationSettings"
         :sidebar-inset="false"
         save-shortcut
       />

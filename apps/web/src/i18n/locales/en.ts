@@ -34,7 +34,8 @@ export default {
     groups: "Groups",
     translation: "Translation",
   },
+  brand: { title: "Mentro", subtitle: "Knowledge Base" },
   theme: { toggle: "Toggle theme" },
-  lang: { toggle: "Switch language" },
+  lang: { toggle: "Switch language", label: "Language" },
   toast: { sessionExpired: "Session expired — sign in again" },
 };

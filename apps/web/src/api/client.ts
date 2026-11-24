@@ -47,6 +47,17 @@ async function tryRefresh(): Promise<boolean> {
   return true;
 }
 
+/** Refresh failed on a 401: drop the stored session. Only a session that
+ *  existed can have "expired" — an anonymous request just fails, without
+ *  bouncing the shell to the login page. */
+function expireSession(): void {
+  const hadSession = loadAuth()?.accessToken != null;
+  clearAuth();
+  if (hadSession) {
+    window.dispatchEvent(new CustomEvent("mentro:unauthorized"));
+  }
+}
+
 export async function api<T = unknown>(
   path: string,
   options: RequestInit = {},
@@ -65,8 +76,7 @@ export async function api<T = unknown>(
   });
   if (res.status === 401 && retry && !path.startsWith("/api/auth/")) {
     if (await tryRefresh()) return api<T>(path, options, false);
-    clearAuth();
-    window.dispatchEvent(new CustomEvent("mentro:unauthorized"));
+    expireSession();
   }
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
@@ -92,8 +102,7 @@ export async function apiBlob(path: string, retry = true): Promise<Blob> {
   });
   if (res.status === 401 && retry && !path.startsWith("/api/auth/")) {
     if (await tryRefresh()) return apiBlob(path, false);
-    clearAuth();
-    window.dispatchEvent(new CustomEvent("mentro:unauthorized"));
+    expireSession();
   }
   if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
   return res.blob();
@@ -289,8 +298,7 @@ export async function assistantStream(
     if (await tryRefresh()) {
       res = await doFetch();
     } else {
-      clearAuth();
-      window.dispatchEvent(new CustomEvent("mentro:unauthorized"));
+      expireSession();
     }
   }
   if (!res.ok || !res.body) {

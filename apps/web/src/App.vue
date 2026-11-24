@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, type Component } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
 import { useCartStore } from "@/stores/cart";
-import { api } from "@/api/client";
+import { api, loadAuth, logout } from "@/api/client";
 import UploadModal from "@/components/UploadModal.vue";
 import CartModal from "@/components/CartModal.vue";
 import {
   Library,
+  LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -21,7 +22,9 @@ import { Toaster, toast } from "vue-sonner";
 import { useI18n } from "vue-i18n";
 import { useColorMode } from "@vueuse/core";
 import { ConfirmHost } from "@/lib/confirm";
+import AppHeader from "@/components/AppHeader.vue";
 import SiteFooter from "@/components/SiteFooter.vue";
+import BrandMark from "@/components/BrandMark.vue";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -30,7 +33,10 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { useBreadcrumbs } from "@/composables/useBreadcrumbs";
+import {
+  useBreadcrumbs,
+  type BreadcrumbItem as Crumb,
+} from "@/composables/useBreadcrumbs";
 
 const auth = useAuthStore();
 const cart = useCartStore();
@@ -47,6 +53,54 @@ const isAdmin = computed(
   () => auth.user?.role === "super_admin" || auth.user?.role === "admin",
 );
 const showSidebar = computed(() => route.name !== "login");
+
+interface NavItem {
+  name: string;
+  label: string;
+  icon: Component;
+  active: boolean;
+  count?: number;
+  adminOnly?: boolean;
+}
+
+const navItems = computed<NavItem[]>(() =>
+  [
+    {
+      name: "search",
+      label: t("nav.search"),
+      icon: Search,
+      active: route.name === "search",
+    },
+    {
+      name: "library",
+      label: t("nav.library"),
+      icon: Library,
+      active: route.name === "library",
+      count: totalCount.value ?? undefined,
+    },
+    {
+      name: "settings-sources",
+      label: t("nav.settings"),
+      icon: Settings,
+      active: String(route.name ?? "").startsWith("settings"),
+      adminOnly: true,
+    },
+  ].filter((item) => !item.adminOnly || isAdmin.value),
+);
+
+/** Leading glyph of the breadcrumb trail (first crumb only). */
+function crumbIcon(c: Crumb): Component | undefined {
+  if (c.to?.startsWith("/settings")) return Settings;
+  if (c.to === "/library") return Library;
+  return undefined;
+}
+
+const trail = computed(() =>
+  crumbs.value.map((c, i) => ({
+    ...c,
+    icon: i === 0 ? crumbIcon(c) : undefined,
+  })),
+);
 
 const uploadOpen = ref(false);
 const cartOpen = ref(false);
@@ -123,12 +177,18 @@ function nav(name: string): void {
   router.push({ name });
 }
 
-function signOut(): void {
-  import("@/api/client").then(({ logout }) => {
-    void logout();
-  });
-  auth.setUser(null);
-  router.push({ name: "login" });
+const signingOut = ref(false);
+
+/** Revoke the refresh token, then drop the local session. */
+async function signOut(): Promise<void> {
+  signingOut.value = true;
+  try {
+    await logout();
+  } finally {
+    auth.setUser(null);
+    signingOut.value = false;
+    void router.push({ name: "login" });
+  }
 }
 
 onMounted(() => {
@@ -141,7 +201,9 @@ onMounted(() => {
     toast.error(t("toast.sessionExpired"));
     router.push({ name: "login" });
   });
-  void refreshCount();
+  // Authed call: skip it without a session (the login page), where the
+  // 401 would otherwise look like a session that just expired.
+  if (loadAuth()) void refreshCount();
 });
 
 onUnmounted(() => {
@@ -164,7 +226,7 @@ onUnmounted(() => {
     <!-- Sidebar: overlay drawer below lg, resizable/collapsible at lg+ -->
     <aside
       v-if="showSidebar"
-      class="fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r bg-background shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 lg:bg-muted/30 lg:shadow-none"
+      class="fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r bg-card shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 lg:shadow-none"
       :class="mobileNavOpen ? 'translate-x-0' : '-translate-x-full'"
       :style="
         isLg ? { width: `${collapsedRail ? 56 : sidebarWidth}px` } : undefined
@@ -178,100 +240,89 @@ onUnmounted(() => {
         @mousedown="startSidebarResize"
       />
 
-      <!-- Wordmark -> search home; collapse toggle on lg+ -->
+      <!-- Brand -> search home; collapse toggle on lg+, close on mobile -->
       <div
-        class="flex items-center gap-1 px-3 pb-2 pt-4"
-        :class="collapsedRail ? 'justify-center px-0' : 'justify-between'"
+        class="flex h-14 shrink-0 items-center gap-2 border-b"
+        :class="collapsedRail ? 'justify-center' : 'px-4'"
       >
         <button
           v-if="!collapsedRail"
-          class="rounded px-1.5 py-0.5 text-lg font-semibold tracking-tight transition-colors hover:bg-accent"
+          class="min-w-0 flex-1 text-left"
           title="Back to search"
           @click="nav('search')"
         >
-          Mentro
+          <BrandMark compact />
         </button>
         <button
-          class="rounded p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          :title="collapsedRail ? 'Expand sidebar' : 'Collapse sidebar'"
+          class="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-all hover:scale-105 hover:bg-accent hover:text-foreground"
+          :title="
+            collapsedRail
+              ? 'Expand sidebar'
+              : isLg
+                ? 'Collapse sidebar'
+                : 'Close menu'
+          "
           @click="isLg ? toggleSidebar() : (mobileNavOpen = false)"
         >
-          <PanelLeftOpen v-if="collapsedRail" class="h-4 w-4" />
-          <PanelLeftClose v-else-if="isLg" class="h-4 w-4" />
-          <X v-else class="h-4 w-4" />
+          <PanelLeftOpen v-if="collapsedRail" :size="16" />
+          <PanelLeftClose v-else-if="isLg" :size="16" />
+          <X v-else :size="16" />
         </button>
       </div>
 
       <nav
-        class="flex flex-1 flex-col gap-0.5 px-2"
-        :class="collapsedRail ? 'px-1.5' : ''"
+        class="flex-1 space-y-1"
+        :class="collapsedRail ? 'px-2 py-3' : 'p-3'"
       >
         <button
-          class="flex items-center rounded py-2 text-sm transition-colors hover:bg-accent"
+          v-for="item in navItems"
+          :key="item.name"
+          class="flex w-full items-center rounded-lg py-2 text-sm font-medium transition-all"
           :class="[
-            route.name === 'search' ? 'bg-accent font-medium' : '',
-            collapsedRail ? 'justify-center' : 'gap-2.5 px-3',
+            collapsedRail
+              ? 'justify-center'
+              : 'gap-3 px-3 hover:translate-x-0.5',
+            item.active
+              ? 'bg-primary text-primary-foreground'
+              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           ]"
-          :title="collapsedRail ? 'Search' : undefined"
-          @click="nav('search')"
+          :title="collapsedRail ? item.label : undefined"
+          @click="nav(item.name)"
         >
-          <Search class="h-4 w-4 shrink-0" />
-          <span v-if="!collapsedRail">{{ t("nav.search") }}</span>
-        </button>
-        <button
-          class="flex items-center rounded py-2 text-sm transition-colors hover:bg-accent"
-          :class="[
-            route.name === 'library' ? 'bg-accent font-medium' : '',
-            collapsedRail ? 'justify-center' : 'gap-2.5 px-3',
-          ]"
-          :title="collapsedRail ? 'Library' : undefined"
-          @click="nav('library')"
-        >
-          <Library class="h-4 w-4 shrink-0" />
-          <span v-if="!collapsedRail">
-            {{ t("nav.library") }}
-            <span
-              v-if="totalCount !== null"
-              class="ml-1 text-xs text-muted-foreground"
-            >
-              {{ totalCount }}
-            </span>
+          <component :is="item.icon" :size="16" class="shrink-0" />
+          <span v-if="!collapsedRail">{{ item.label }}</span>
+          <span
+            v-if="!collapsedRail && item.count !== undefined"
+            class="ml-auto text-xs"
+            :class="item.active ? 'text-primary-foreground/70' : ''"
+          >
+            {{ item.count }}
           </span>
-        </button>
-        <button
-          v-if="isAdmin"
-          class="flex items-center rounded py-2 text-sm transition-colors hover:bg-accent"
-          :class="[
-            route.name?.toString().startsWith('settings')
-              ? 'bg-accent font-medium'
-              : '',
-            collapsedRail ? 'justify-center' : 'gap-2.5 px-3',
-          ]"
-          :title="collapsedRail ? 'Settings' : undefined"
-          @click="nav('settings-sources')"
-        >
-          <Settings class="h-4 w-4 shrink-0" />
-          <span v-if="!collapsedRail">{{ t("nav.settings") }}</span>
         </button>
       </nav>
 
-      <div class="border-t p-3" :class="collapsedRail ? 'px-2' : ''">
+      <div
+        class="shrink-0 border-t"
+        :class="collapsedRail ? 'px-2 py-3' : 'p-3'"
+      >
         <div class="mb-2 flex gap-2" :class="collapsedRail ? 'flex-col' : ''">
           <button
             class="flex items-center justify-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:bg-accent"
             :class="collapsedRail ? '' : 'flex-1'"
-            :title="collapsedRail ? 'Upload' : undefined"
+            :title="collapsedRail ? t('actions.upload') : undefined"
             @click="uploadOpen = true"
           >
-            <Upload class="h-4 w-4" />
-            <span v-if="!collapsedRail" class="flex-1 text-left">Upload</span>
+            <Upload :size="16" />
+            <span v-if="!collapsedRail" class="flex-1 text-left">
+              {{ t("actions.upload") }}
+            </span>
           </button>
           <button
             class="relative flex items-center justify-center rounded-md border border-input bg-background px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:bg-accent"
             title="Selected pages"
             @click="cartOpen = true"
           >
-            <ShoppingCart class="h-4 w-4" />
+            <ShoppingCart :size="16" />
             <span
               v-if="cart.count > 0"
               class="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold text-primary-foreground"
@@ -280,73 +331,114 @@ onUnmounted(() => {
             </span>
           </button>
         </div>
+
+        <!-- Account -->
         <div
           v-if="auth.user && !collapsedRail"
-          class="mt-3 flex items-center justify-between px-1 text-xs text-muted-foreground"
+          class="mb-2 flex items-center gap-2 px-3"
         >
-          <span class="truncate">{{ auth.user.username }}</span>
-          <button class="text-destructive hover:underline" @click="signOut">
-            {{ t("actions.signOut") }}
-          </button>
+          <span
+            v-if="
+              auth.user.role === 'super_admin' || auth.user.role === 'admin'
+            "
+            class="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
+          >
+            {{ auth.user.role === "super_admin" ? "SA" : "AD" }}
+          </span>
+          <span class="min-w-0 flex-1 truncate text-sm text-muted-foreground">
+            {{ auth.user.username }}
+          </span>
         </div>
+        <button
+          class="flex w-full items-center rounded-lg py-2 text-sm text-muted-foreground transition-all hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+          :class="
+            collapsedRail
+              ? 'justify-center'
+              : 'gap-3 px-3 hover:translate-x-0.5'
+          "
+          :disabled="signingOut"
+          :title="collapsedRail ? t('actions.signOut') : undefined"
+          @click="signOut"
+        >
+          <LogOut :size="16" class="shrink-0" />
+          <span v-if="!collapsedRail">{{ t("actions.signOut") }}</span>
+        </button>
       </div>
     </aside>
 
-    <!-- Main. The mobile top bar (hamburger) lives inside main so views
-         that manage their own height (Library, h-full) are unaffected
-         beyond the wrapper. -->
-    <main class="flex min-w-0 flex-1 flex-col overflow-hidden">
-      <div
-        v-if="showSidebar"
-        class="flex shrink-0 items-center gap-2 border-b bg-background px-3 py-2 lg:hidden"
-      >
-        <button
-          class="rounded p-1.5 transition-colors hover:bg-accent"
-          aria-label="Open menu"
-          @click="mobileNavOpen = true"
-        >
-          <Menu class="h-5 w-5" />
-        </button>
-        <button
-          class="rounded px-1.5 py-0.5 text-base font-semibold tracking-tight transition-colors hover:bg-accent"
-          @click="nav('search')"
-        >
-          Mentro
-        </button>
-      </div>
+    <!-- Main. The header lives inside main so views that manage their own
+         height (Library, h-full) are unaffected beyond the wrapper.
+         --app-header / --app-footer publish the pinned chrome's height to
+         views that size against the viewport (asset detail preview). -->
+    <main
+      class="flex min-w-0 flex-1 flex-col overflow-hidden [--app-footer:calc(3rem_+_1vh)] [--app-header:3.5rem]"
+    >
+      <AppHeader v-if="showSidebar">
+        <template #breadcrumbs>
+          <!-- Mobile: drawer button + brand -->
+          <button
+            class="flex size-9 shrink-0 items-center justify-center rounded-lg border text-muted-foreground transition-all hover:scale-105 hover:bg-accent hover:text-foreground active:scale-95 lg:hidden"
+            aria-label="Open menu"
+            @click="mobileNavOpen = true"
+          >
+            <Menu :size="20" />
+          </button>
+          <button
+            class="min-w-0 lg:hidden"
+            title="Back to search"
+            @click="nav('search')"
+          >
+            <BrandMark compact />
+          </button>
+
+          <!-- Desktop: breadcrumb trail (library detail / settings pages;
+               the search home has none) -->
+          <Breadcrumb v-if="trail.length > 0" class="hidden lg:block">
+            <BreadcrumbList>
+              <template v-for="(c, i) in trail" :key="i">
+                <BreadcrumbSeparator v-if="i > 0" class="[&>svg]:size-3" />
+                <BreadcrumbItem>
+                  <BreadcrumbLink
+                    v-if="c.to"
+                    :as="RouterLink"
+                    :to="c.to"
+                    class="flex items-center text-muted-foreground"
+                  >
+                    <component
+                      :is="c.icon"
+                      v-if="c.icon"
+                      :size="14"
+                      class="mr-1 shrink-0"
+                    />
+                    {{ c.label }}
+                  </BreadcrumbLink>
+                  <BreadcrumbPage v-else class="flex items-center font-medium">
+                    <component
+                      :is="c.icon"
+                      v-if="c.icon"
+                      :size="14"
+                      class="mr-1 shrink-0"
+                    />
+                    {{ c.label }}
+                  </BreadcrumbPage>
+                </BreadcrumbItem>
+              </template>
+            </BreadcrumbList>
+          </Breadcrumb>
+        </template>
+      </AppHeader>
+
       <div
         class="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
       >
-        <!-- Breadcrumbs (library detail / settings pages; search home has none) -->
-        <Breadcrumb v-if="crumbs.length > 0" class="shrink-0 px-4 pt-3">
-          <BreadcrumbList>
-            <template v-for="(c, i) in crumbs" :key="i">
-              <BreadcrumbSeparator v-if="i > 0" class="[&>svg]:size-3" />
-              <BreadcrumbItem>
-                <BreadcrumbLink
-                  v-if="c.to"
-                  :as="RouterLink"
-                  :to="c.to"
-                  class="text-muted-foreground"
-                >
-                  {{ c.label }}
-                </BreadcrumbLink>
-                <BreadcrumbPage v-else class="font-medium">
-                  {{ c.label }}
-                </BreadcrumbPage>
-              </BreadcrumbItem>
-            </template>
-          </BreadcrumbList>
-        </Breadcrumb>
         <div class="min-h-0 flex-1">
           <RouterView @library-changed="refreshCount" />
         </div>
       </div>
+
+      <!-- After the scroll container: pinned under the content -->
+      <SiteFooter v-if="showSidebar" />
     </main>
-
-    <SiteFooter />
-
-    <LanguageSwitcher />
 
     <Toaster
       position="top-right"

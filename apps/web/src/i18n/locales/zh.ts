@@ -34,7 +34,8 @@ export default {
     groups: "分组",
     translation: "翻译",
   },
+  brand: { title: "Mentro", subtitle: "知识库" },
   theme: { toggle: "切换主题" },
-  lang: { toggle: "切换语言" },
+  lang: { toggle: "切换语言", label: "语言" },
   toast: { sessionExpired: "登录已过期，请重新登录" },
 };

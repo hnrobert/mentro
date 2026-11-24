@@ -13,6 +13,8 @@ const SETTINGS_LABELS: Record<string, string> = {
   users: "Users",
   groups: "Groups",
   translation: "Translation",
+  models: "Models",
+  registration: "Registration",
 };
 
 function buildTrail(route: RouteLocationNormalized): BreadcrumbItem[] {
