@@ -34,6 +34,9 @@ COPY apps/web/package.json apps/web/
 COPY packages/protocol/package.json packages/protocol/
 RUN pnpm install --frozen-lockfile
 COPY apps/web/ apps/web/
+# Repo-level brand assets: the web build takes the logo / favicon from
+# assets/ (outside apps/web, see vite.config.ts).
+COPY assets/ assets/
 COPY packages/protocol/gen packages/protocol/gen
 COPY packages/protocol/src packages/protocol/src
 COPY packages/protocol/tsconfig.json packages/protocol/tsconfig.json

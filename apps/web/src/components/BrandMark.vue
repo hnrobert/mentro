@@ -1,23 +1,26 @@
 <script setup lang="ts">
-/** Brand tile + name/subtitle. Mentro has no logo asset yet, so the tile
- *  carries a lucide glyph in the theme's primary colour; `compact` is
- *  the sidebar / mobile-header size. */
-import { BookOpenText } from "lucide-vue-next";
+/** Brand mark + name/subtitle. The mark is the project logo,
+ *  assets/mentro-logo.svg at the repo root — the same file as the
+ *  favicon, served at /mentro-logo.svg; `compact` is the sidebar /
+ *  mobile-header size. */
 import { useI18n } from "vue-i18n";
 
 withDefaults(defineProps<{ compact?: boolean }>(), { compact: false });
 
 const { t } = useI18n();
+// Bound through a variable on purpose: a literal src="" would be
+// compiled into a module import, and this file is not inside apps/web.
+const logoUrl = `${import.meta.env.BASE_URL}mentro-logo.svg`;
 </script>
 
 <template>
   <div class="flex min-w-0 items-center" :class="compact ? 'gap-2' : 'gap-3'">
-    <span
-      class="flex shrink-0 items-center justify-center overflow-hidden bg-primary text-primary-foreground shadow-sm"
-      :class="compact ? 'size-8 rounded-lg' : 'size-10 rounded-md'"
-    >
-      <BookOpenText :size="compact ? 18 : 22" />
-    </span>
+    <img
+      :src="logoUrl"
+      alt=""
+      class="shrink-0"
+      :class="compact ? 'size-8' : 'size-10'"
+    />
     <div class="min-w-0">
       <div
         class="truncate text-sm font-semibold leading-tight"

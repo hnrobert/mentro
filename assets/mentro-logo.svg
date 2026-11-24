@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="2048" viewBox="0 0 2048 2048">
+  <rect x="256" y="256" width="1536" height="1536" rx="320" fill="#101114"/>
+
+  <!-- M: open-page silhouette with connected-node endpoints. -->
+  <g fill="none" stroke="#F7F7F5" stroke-width="72" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 600 1320 V 700 L 1024 1110 L 1448 700 V 1320"/>
+  </g>
+
+  <!-- Nodes sit exactly at the M's connected endpoints and center junction. -->
+  <g>
+    <circle cx="600" cy="700" r="48" fill="#101114" stroke="#F7F7F5" stroke-width="16"/>
+    <circle cx="1448" cy="700" r="48" fill="#101114" stroke="#F7F7F5" stroke-width="16"/>
+    <circle cx="1024" cy="1110" r="48" fill="#101114" stroke="#F7F7F5" stroke-width="16"/>
+  </g>
+</svg>
