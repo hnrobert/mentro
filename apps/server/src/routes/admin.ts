@@ -173,6 +173,16 @@ export function registerAdminRoutes(
     groups: await listUserGroups(),
   }));
 
+  // Names only, for the group member picker: content admins build
+  // groups without access to the full user list above.
+  app.get("/api/admin/users/directory", contentGuarded, async () => ({
+    users: (await listUsers()).map((u) => ({
+      id: u.id,
+      username: u.username,
+      role: u.role,
+    })),
+  }));
+
   app.post<{ Body: { name?: string } }>(
     "/api/admin/user-groups",
     contentGuarded,

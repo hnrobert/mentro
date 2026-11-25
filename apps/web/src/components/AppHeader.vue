@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /** Top bar of the app shell: breadcrumbs on the left (slot), language +
- *  theme switches on the right. Account and sign-out live in the
- *  sidebar. */
+ *  theme switches and the account menu on the right. */
 import LanguageToggle from "@/components/LanguageToggle.vue";
 import ThemeToggle from "@/components/ThemeToggle.vue";
+import UserMenu from "@/components/UserMenu.vue";
 </script>
 
 <template>
@@ -17,6 +17,11 @@ import ThemeToggle from "@/components/ThemeToggle.vue";
     <div class="flex shrink-0 items-center gap-2">
       <LanguageToggle />
       <ThemeToggle />
+      <span
+        class="mx-1 hidden h-5 w-px bg-border sm:block"
+        aria-hidden="true"
+      />
+      <UserMenu />
     </div>
   </header>
 </template>

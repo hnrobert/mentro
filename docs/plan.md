@@ -333,13 +333,17 @@ Authentication: except for `/api/auth/*`, health checks, and static assets, ever
 | POST      | `/api/auth/login`                     | Login → access + refresh token pair; rate-limited against brute force                                                             |
 | POST      | `/api/auth/refresh`                   | Refresh (refresh rotation, the old token is invalidated)                                                                          |
 | POST      | `/api/auth/logout`                    | Revoke the current refresh session                                                                                                |
-| GET       | `/api/auth/me`                        | Current user info                                                                                                                 |
+| GET       | `/api/auth/me`                        | Current user info, incl. preferences and email                                                                                    |
 | POST      | `/api/auth/password`                  | Change own password (other sessions revoked on success)                                                                           |
+| PATCH     | `/api/me/preferences`                 | Account interface language (`zh`/`en`) and theme (`light`/`dark`/`auto`); `null` clears a field                                   |
+| POST      | `/api/me/email`                       | Email change, step 1: mail a 6-digit code to the new address (needs mail configured; one send per minute)                         |
+| POST      | `/api/me/email/confirm`               | Email change, step 2: `{ code }` makes the new address the account's verified email                                               |
+| POST      | `/api/me/sessions/revoke-others`      | Sign out every other device; `{ refreshToken }` names this one and returns how many were ended                                    |
 | GET       | `/api/status`                         | server / worker / external tool availability                                                                                      |
-| GET       | `/api/sources`                        | Source list                                                                                                                       |
-| POST      | `/api/sources`                        | Add source `{ rootPath }`, triggers the first scan and starts watching                                                            |
-| DELETE    | `/api/sources/:id`                    | Remove source (keeping extracted content is optional)                                                                             |
-| POST      | `/api/sources/:id/rescan`             | Full rescan                                                                                                                       |
+| GET       | `/api/sources`                        | Source list (content admins)                                                                                                      |
+| POST      | `/api/sources`                        | Add source `{ rootPath }`, triggers the first scan and starts watching (content admins)                                           |
+| DELETE    | `/api/sources/:id`                    | Remove source (keeping extracted content is optional) (content admins)                                                            |
+| POST      | `/api/sources/:id/rescan`             | Full rescan (content admins)                                                                                                      |
 | GET       | `/api/assets`                         | Pagination + kind/source/time filters                                                                                             |
 | GET       | `/api/assets/:id`                     | Detail + content units                                                                                                            |
 | GET       | `/api/assets/:id/file`                | Original file stream (for preview, Range supported)                                                                               |
@@ -354,7 +358,10 @@ Authentication: except for `/api/auth/*`, health checks, and static assets, ever
 | PATCH     | `/api/admin/users/:id`                | Rename / enable-disable users (a super_admin cannot be disabled)                                                                  |
 | POST      | `/api/admin/users/:id/reset-password` | Admin sets a new password directly and revokes all of that user's sessions                                                        |
 | DELETE    | `/api/admin/users/:id`                | Delete a user (cannot delete yourself; sessions revoked as well)                                                                  |
+| GET       | `/api/admin/users/directory`          | Names and roles of every user, for the user-group member picker (content admins)                                                  |
 | GET/PATCH | `/api/admin/settings`                 | Read/set `allowRegistration` etc. (super_admin)                                                                                   |
+
+Registration with an email address (while mail is configured) mails a 6-digit code and issues no tokens. The account cannot sign in until the code is entered (`POST /api/auth/verify`); repeating the registration with the same username and password sends a new code. Afterwards it waits for approval when `requireApproval` is on.
 
 ### 6.2 WebSocket Events (`/api/ws`)
 

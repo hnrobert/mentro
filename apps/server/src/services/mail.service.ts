@@ -21,23 +21,41 @@ export async function mailConfigured(): Promise<boolean> {
   return (await poster()) !== null;
 }
 
-/** Send a verification-code email. Returns true on success. */
-export async function sendVerificationEmail(
+/** Wording per purpose. Subject and heading are bilingual; the body is
+ *  Chinese, as are all transactional mails. */
+const CODE_MAILS = {
+  register: {
+    subject: "Mentro 验证码 / Verification Code",
+    heading: "Mentro 注册验证",
+    ask: "您的验证码是：",
+  },
+  "change-email": {
+    subject: "Mentro 邮箱验证码 / Verification Code",
+    heading: "Mentro 更换邮箱",
+    ask: "您正在将账号邮箱更换为此地址，验证码是：",
+  },
+} as const;
+
+/** Send a 6-digit code email. Returns true on success (a missing mail
+ *  configuration or a relay error both return false). */
+async function sendCodeMail(
   to: string,
   code: string,
   username: string,
+  kind: keyof typeof CODE_MAILS,
 ): Promise<boolean> {
   const p = await poster();
   if (!p) return false;
+  const copy = CODE_MAILS[kind];
   try {
     await p.send({
       to,
-      subject: `Mentro 验证码 / Verification Code: ${code}`,
+      subject: `${copy.subject}: ${code}`,
       body: `
         <div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:32px;border:1px solid #e5e7eb;border-radius:12px">
-          <h2 style="margin:0 0 16px;font-size:18px;color:#111">Mentro 注册验证</h2>
+          <h2 style="margin:0 0 16px;font-size:18px;color:#111">${copy.heading}</h2>
           <p style="color:#555;font-size:14px">您好 <strong>${username}</strong>，</p>
-          <p style="color:#555;font-size:14px">您的验证码是：</p>
+          <p style="color:#555;font-size:14px">${copy.ask}</p>
           <div style="text-align:center;margin:24px 0">
             <span style="display:inline-block;padding:12px 32px;border:1px solid #d1d5db;border-radius:8px;font-size:28px;font-weight:700;letter-spacing:8px;color:#111">${code}</span>
           </div>
@@ -49,11 +67,29 @@ export async function sendVerificationEmail(
   } catch (err) {
     if (isEmailPosterError(err)) {
       console.warn(
-        `[mail] verification send failed: ${err.code} ${err.detail ?? ""}`,
+        `[mail] ${kind} send failed: ${err.code} ${err.detail ?? ""}`,
       );
     } else {
-      console.warn(`[mail] verification send failed: ${String(err)}`);
+      console.warn(`[mail] ${kind} send failed: ${String(err)}`);
     }
     return false;
   }
+}
+
+/** Registration: send the 6-digit verification code. */
+export function sendVerificationEmail(
+  to: string,
+  code: string,
+  username: string,
+): Promise<boolean> {
+  return sendCodeMail(to, code, username, "register");
+}
+
+/** Account settings: confirm a new address with a 6-digit code. */
+export function sendEmailChangeCode(
+  to: string,
+  code: string,
+  username: string,
+): Promise<boolean> {
+  return sendCodeMail(to, code, username, "change-email");
 }

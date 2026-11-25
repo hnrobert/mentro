@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /** Segmented zh / EN switch; the active locale is highlighted. */
 import { useI18n } from "vue-i18n";
-import { useLocale, type Locale } from "@/composables/useLocale";
+import { usePreferencesStore, type Locale } from "@/stores/preferences";
 
 const { t } = useI18n();
-const { locale, setLocale } = useLocale();
+const preferences = usePreferencesStore();
 
 const options: Array<{ value: Locale; label: string }> = [
   { value: "zh", label: "中" },
@@ -24,12 +24,12 @@ const options: Array<{ value: Locale; label: string }> = [
       type="button"
       :class="[
         'rounded-sm px-2 py-1 text-xs font-medium transition-colors',
-        locale === opt.value
+        preferences.locale === opt.value
           ? 'bg-primary text-primary-foreground'
           : 'text-foreground/70 hover:text-foreground',
       ]"
-      :aria-pressed="locale === opt.value"
-      @click="setLocale(opt.value)"
+      :aria-pressed="preferences.locale === opt.value"
+      @click="preferences.setLocale(opt.value)"
     >
       {{ opt.label }}
     </button>

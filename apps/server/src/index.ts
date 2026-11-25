@@ -15,6 +15,7 @@ import { authGuard } from "./auth/guards";
 import { registerAuthRoutes } from "./routes/auth";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerModelRoutes } from "./routes/models";
+import { registerAccountRoutes } from "./routes/account";
 import { registerSourceRoutes } from "./routes/sources";
 import { onFsEvent } from "./pipeline/fs-events";
 import { registerAssetRoutes } from "./routes/assets";
@@ -179,7 +180,8 @@ async function main(): Promise<void> {
   });
   registerAdminRoutes(app, { jwtSecret });
   registerModelRoutes(app, { jwtSecret });
-  registerSourceRoutes(app, { worker });
+  registerAccountRoutes(app, { jwtSecret });
+  registerSourceRoutes(app, { worker, jwtSecret });
   registerAssetRoutes(app, pool);
   registerLibraryRoutes(app, { jwtSecret });
   // Services throw ServiceError(code, message); map it once here so

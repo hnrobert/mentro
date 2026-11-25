@@ -2,13 +2,13 @@
 import { computed, onMounted, onUnmounted, ref, type Component } from "vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useAuthStore } from "@/stores/auth";
+import { usePreferencesStore } from "@/stores/preferences";
 import { useCartStore } from "@/stores/cart";
-import { api, loadAuth, logout } from "@/api/client";
+import { api, loadAuth } from "@/api/client";
 import UploadModal from "@/components/UploadModal.vue";
 import CartModal from "@/components/CartModal.vue";
 import {
   Library,
-  LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -20,7 +20,6 @@ import {
 } from "lucide-vue-next";
 import { Toaster, toast } from "vue-sonner";
 import { useI18n } from "vue-i18n";
-import { useColorMode } from "@vueuse/core";
 import { ConfirmHost } from "@/lib/confirm";
 import AppHeader from "@/components/AppHeader.vue";
 import SiteFooter from "@/components/SiteFooter.vue";
@@ -40,18 +39,17 @@ import {
 
 const auth = useAuthStore();
 const cart = useCartStore();
+// Creating the store here also starts the watcher that applies the
+// account's language / theme once the session is known.
+const preferences = usePreferencesStore();
 const { t } = useI18n();
-const mode = useColorMode({ storageKey: "mentro.theme" });
-const isDark = computed(() => mode.value === "dark");
+const isDark = computed(() => preferences.isDark);
 const crumbs = useBreadcrumbs();
 const router = useRouter();
 const route = useRoute();
 
 const totalCount = ref<number | null>(null);
 
-const isAdmin = computed(
-  () => auth.user?.role === "super_admin" || auth.user?.role === "admin",
-);
 const showSidebar = computed(() => route.name !== "login");
 
 interface NavItem {
@@ -60,33 +58,31 @@ interface NavItem {
   icon: Component;
   active: boolean;
   count?: number;
-  adminOnly?: boolean;
 }
 
-const navItems = computed<NavItem[]>(() =>
-  [
-    {
-      name: "search",
-      label: t("nav.search"),
-      icon: Search,
-      active: route.name === "search",
-    },
-    {
-      name: "library",
-      label: t("nav.library"),
-      icon: Library,
-      active: route.name === "library",
-      count: totalCount.value ?? undefined,
-    },
-    {
-      name: "settings-sources",
-      label: t("nav.settings"),
-      icon: Settings,
-      active: String(route.name ?? "").startsWith("settings"),
-      adminOnly: true,
-    },
-  ].filter((item) => !item.adminOnly || isAdmin.value),
-);
+// Settings is for everyone: a regular user gets the preferences and
+// account-security sections, admins the administration ones as well.
+const navItems = computed<NavItem[]>(() => [
+  {
+    name: "search",
+    label: t("nav.search"),
+    icon: Search,
+    active: route.name === "search",
+  },
+  {
+    name: "library",
+    label: t("nav.library"),
+    icon: Library,
+    active: route.name === "library",
+    count: totalCount.value ?? undefined,
+  },
+  {
+    name: "settings",
+    label: t("nav.settings"),
+    icon: Settings,
+    active: route.name === "settings",
+  },
+]);
 
 /** Leading glyph of the breadcrumb trail (first crumb only). */
 function crumbIcon(c: Crumb): Component | undefined {
@@ -175,20 +171,6 @@ async function refreshCount(): Promise<void> {
 function nav(name: string): void {
   mobileNavOpen.value = false;
   router.push({ name });
-}
-
-const signingOut = ref(false);
-
-/** Revoke the refresh token, then drop the local session. */
-async function signOut(): Promise<void> {
-  signingOut.value = true;
-  try {
-    await logout();
-  } finally {
-    auth.setUser(null);
-    signingOut.value = false;
-    void router.push({ name: "login" });
-  }
 }
 
 onMounted(() => {
@@ -301,11 +283,12 @@ onUnmounted(() => {
         </button>
       </nav>
 
+      <!-- Account and sign-out live in the header's user menu. -->
       <div
         class="shrink-0 border-t"
         :class="collapsedRail ? 'px-2 py-3' : 'p-3'"
       >
-        <div class="mb-2 flex gap-2" :class="collapsedRail ? 'flex-col' : ''">
+        <div class="flex gap-2" :class="collapsedRail ? 'flex-col' : ''">
           <button
             class="flex items-center justify-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:bg-accent"
             :class="collapsedRail ? '' : 'flex-1'"
@@ -331,38 +314,6 @@ onUnmounted(() => {
             </span>
           </button>
         </div>
-
-        <!-- Account -->
-        <div
-          v-if="auth.user && !collapsedRail"
-          class="mb-2 flex items-center gap-2 px-3"
-        >
-          <span
-            v-if="
-              auth.user.role === 'super_admin' || auth.user.role === 'admin'
-            "
-            class="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground"
-          >
-            {{ auth.user.role === "super_admin" ? "SA" : "AD" }}
-          </span>
-          <span class="min-w-0 flex-1 truncate text-sm text-muted-foreground">
-            {{ auth.user.username }}
-          </span>
-        </div>
-        <button
-          class="flex w-full items-center rounded-lg py-2 text-sm text-muted-foreground transition-all hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
-          :class="
-            collapsedRail
-              ? 'justify-center'
-              : 'gap-3 px-3 hover:translate-x-0.5'
-          "
-          :disabled="signingOut"
-          :title="collapsedRail ? t('actions.signOut') : undefined"
-          @click="signOut"
-        >
-          <LogOut :size="16" class="shrink-0" />
-          <span v-if="!collapsedRail">{{ t("actions.signOut") }}</span>
-        </button>
       </div>
     </aside>
 
@@ -384,7 +335,7 @@ onUnmounted(() => {
             <Menu :size="20" />
           </button>
           <button
-            class="min-w-0 lg:hidden"
+            class="min-w-0 lg:hidden max-[359px]:[&_[data-brand-text]]:hidden"
             title="Back to search"
             @click="nav('search')"
           >
@@ -428,7 +379,10 @@ onUnmounted(() => {
         </template>
       </AppHeader>
 
+      <!-- `data-scroller` is how pages that scroll-spy (settings) find
+           their scroll container without knowing the shell's layout. -->
       <div
+        data-scroller
         class="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden"
       >
         <div class="min-h-0 flex-1">

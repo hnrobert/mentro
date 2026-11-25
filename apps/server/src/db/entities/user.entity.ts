@@ -52,4 +52,22 @@ export class User {
   /** Admin approval: 'pending' | 'approved' | 'rejected' | null (no workflow). */
   @Column({ name: "approval_status", type: "text", nullable: true })
   approvalStatus!: string | null;
+
+  /** Interface language: 'zh' | 'en'; null = follow the browser. */
+  @Column({ type: "text", nullable: true })
+  locale!: string | null;
+
+  /** Color theme: 'light' | 'dark' | 'auto'; null = follow this browser. */
+  @Column({ type: "text", nullable: true })
+  theme!: string | null;
+
+  /** In-flight email change: the new address awaits its 6-digit code. */
+  @Column({ name: "pending_email", type: "text", nullable: true })
+  pendingEmail!: string | null;
+
+  @Column({ name: "pending_email_code", type: "text", nullable: true })
+  pendingEmailCode!: string | null;
+
+  @Column({ name: "pending_email_at", type: "datetime", nullable: true })
+  pendingEmailAt!: Date | null;
 }

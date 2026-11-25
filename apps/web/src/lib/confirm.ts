@@ -34,6 +34,16 @@ export function confirmDialog(options: ConfirmOptions): Promise<boolean> {
 export const ConfirmHost = defineComponent({
   name: "ConfirmHost",
   setup() {
+    // The action button closes the dialog itself, so "closed" reaches
+    // this handler before the click handler that answers. Letting the
+    // microtask queue drain first means a confirmed dialog is already
+    // answered (and torn down) by the time this runs — only Escape, the
+    // overlay and the cancel button get here.
+    function closed(): void {
+      queueMicrotask(() => {
+        if (pending.value) done(false);
+      });
+    }
     function done(ok: boolean): void {
       pending.value?.resolve(ok);
       pending.value = null;
@@ -44,7 +54,7 @@ export const ConfirmHost = defineComponent({
       const o = p.options;
       return h(
         AlertDialog,
-        { open: true, "onUpdate:open": (v: boolean) => !v && done(false) },
+        { open: true, "onUpdate:open": (v: boolean) => !v && closed() },
         () => [
           h(
             AlertDialogTitle,

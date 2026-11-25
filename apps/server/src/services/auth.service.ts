@@ -2,6 +2,7 @@
  *  refresh rotation, logout, password change. Token mechanics live in
  *  auth/tokens; this service composes them with user policy. */
 
+import { randomInt } from "node:crypto";
 import { ulid } from "ulid";
 import { User } from "../db/entities";
 import { getSettings } from "./settings.service";
@@ -19,20 +20,34 @@ import {
 import { hashPassword, verifyAlways } from "../auth/password";
 import {
   countUsers,
+  findUserByEmail,
   findUserByName,
   saveUser,
 } from "../repositories/misc.repository";
 import { ServiceError } from "../lib/errors";
 
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,32}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface AuthDeps {
   config: Config;
   jwtSecret: Uint8Array;
 }
 
+/** The caller's own view of themselves (login / register / me). The
+ *  account fields (preferences, email) ride along so the client can
+ *  apply them without a second round trip. */
 export function publicUser(u: User) {
-  return { id: u.id, username: u.username, role: u.role, enabled: u.enabled };
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    enabled: u.enabled,
+    locale: u.locale,
+    theme: u.theme,
+    email: u.email,
+    emailVerified: u.emailVerified,
+  };
 }
 
 export interface IssuedTokens {
@@ -76,9 +91,24 @@ export async function register(
   if (typeof password !== "string" || password.length < 8) {
     throw new ServiceError(400, "password must be >= 8 chars");
   }
-  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (email !== undefined && email !== "" && !EMAIL_RE.test(email)) {
     throw new ServiceError(400, "invalid email address");
+  }
+
+  const existing = await findUserByName(username);
+  if (existing) {
+    // An account still waiting for its email code holds no tokens yet:
+    // repeating the registration sends a new code. The password must
+    // match so a third party cannot redirect the pending verification.
+    if (
+      email &&
+      !existing.emailVerified &&
+      existing.verificationCode &&
+      (await verifyAlways(existing.passwordHash, password))
+    ) {
+      return resendVerification(existing, email);
+    }
+    throw new ServiceError(409, "username taken");
   }
 
   const isFirst = (await countUsers()) === 0;
@@ -88,13 +118,8 @@ export async function register(
       throw new ServiceError(403, "registration disabled");
     }
   }
-  if (await findUserByName(username)) {
-    throw new ServiceError(409, "username taken");
-  }
-  if (email) {
-    const ds = (await import("../db/data-source")).AppDataSource;
-    const existing = await ds.getRepository(User).findOneBy({ email });
-    if (existing) throw new ServiceError(409, "email already registered");
+  if (email && (await findUserByEmail(email))) {
+    throw new ServiceError(409, "email already registered");
   }
 
   const settings = await getSettings();
@@ -143,6 +168,30 @@ export async function register(
   // No verification, no approval: immediate access.
   const tokens = await issueTokens(user, deps);
   return { user: publicUser(user), ...tokens, status: "created" };
+}
+
+/** Resend the registration code to an account that is still waiting
+ *  for it. The address may be corrected as long as nobody else has it. */
+async function resendVerification(
+  user: User,
+  email: string,
+): Promise<RegisterResult> {
+  const mail = await import("./mail.service");
+  if (!(await mail.mailConfigured())) {
+    throw new ServiceError(400, "email is not configured on this server");
+  }
+  const taken = await findUserByEmail(email);
+  if (taken && taken.id !== user.id) {
+    throw new ServiceError(409, "email already registered");
+  }
+  const code = String(randomInt(100000, 1000000));
+  if (!(await mail.sendVerificationEmail(email, code, user.username))) {
+    throw new ServiceError(502, "could not send the email, try again");
+  }
+  user.email = email;
+  user.verificationCode = code;
+  await saveUser(user);
+  return { user: publicUser(user), status: "verify" };
 }
 
 /** Verify the 6-digit code; on success issue tokens (unless approval
@@ -201,6 +250,15 @@ export async function login(
   if (!user || !ok || !user.enabled) {
     throw new ServiceError(401, "invalid credentials");
   }
+  // A mailed code that was never entered keeps the account closed —
+  // otherwise registering with an email would skip verification (and,
+  // with it, the approval workflow that only starts afterwards).
+  if (!user.emailVerified && user.verificationCode) {
+    throw new ServiceError(
+      403,
+      "email not verified — register again with the same username, password and email to get a new code",
+    );
+  }
   if (user.approvalStatus === "pending") {
     throw new ServiceError(403, "account awaiting admin approval");
   }
@@ -240,6 +298,132 @@ export async function logout(
 export async function me(userId: string) {
   const user = await findUserById(userId);
   return { user: user ? publicUser(user) : null };
+}
+
+// --- account settings (self-service) ----------------------------------------
+
+const LOCALES: readonly string[] = ["zh", "en"];
+const THEMES: readonly string[] = ["light", "dark", "auto"];
+/** A pending email change is valid for this long (matches the mail text). */
+const EMAIL_CHANGE_TTL_MS = 15 * 60 * 1000;
+/** Minimum gap between two codes, per user. */
+const EMAIL_RESEND_COOLDOWN_MS = 60 * 1000;
+
+export interface PreferencesPatch {
+  locale?: string | null;
+  theme?: string | null;
+}
+
+/** Validate a preferences patch. Absent keys are left untouched; `null`
+ *  clears the preference. Returns the rejection message, or null. */
+export function preferencesError(patch: PreferencesPatch): string | null {
+  if (patch.locale != null && !LOCALES.includes(patch.locale)) {
+    return "locale must be zh or en";
+  }
+  if (patch.theme != null && !THEMES.includes(patch.theme)) {
+    return "theme must be light, dark or auto";
+  }
+  return null;
+}
+
+/** Store the caller's interface language / theme on the account. */
+export async function updatePreferences(
+  userId: string,
+  patch: PreferencesPatch,
+): Promise<void> {
+  const invalid = preferencesError(patch);
+  if (invalid) throw new ServiceError(400, invalid);
+  const user = await findUserById(userId);
+  if (!user) throw new ServiceError(401, "unauthorized");
+  if (patch.locale !== undefined) user.locale = patch.locale;
+  if (patch.theme !== undefined) user.theme = patch.theme;
+  await saveUser(user);
+}
+
+/** Sign out every other device. Returns the number of sessions ended. */
+export async function signOutOthers(
+  userId: string,
+  currentRefresh: string | undefined,
+): Promise<number> {
+  if (!currentRefresh) throw new ServiceError(400, "refreshToken required");
+  return revokeOtherSessions(userId, currentRefresh);
+}
+
+function clearPendingEmail(user: User): void {
+  user.pendingEmail = null;
+  user.pendingEmailCode = null;
+  user.pendingEmailAt = null;
+}
+
+/** Step 1 of an email change: send a confirmation code to the NEW
+ *  address. The old address keeps working until the code is verified. */
+export async function requestEmailChange(
+  userId: string,
+  newEmail: string | undefined,
+): Promise<void> {
+  const email = (newEmail ?? "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) {
+    throw new ServiceError(400, "invalid email address");
+  }
+  const user = await findUserById(userId);
+  if (!user) throw new ServiceError(401, "unauthorized");
+  if (user.email && user.email.toLowerCase() === email) {
+    throw new ServiceError(400, "this is already your email");
+  }
+  if (
+    user.pendingEmailAt &&
+    Date.now() - user.pendingEmailAt.getTime() < EMAIL_RESEND_COOLDOWN_MS
+  ) {
+    throw new ServiceError(
+      429,
+      "a code was just sent — wait a minute before requesting another",
+    );
+  }
+  const mail = await import("./mail.service");
+  if (!(await mail.mailConfigured())) {
+    throw new ServiceError(400, "email is not configured on this server");
+  }
+  if (await findUserByEmail(email)) {
+    throw new ServiceError(409, "email already registered");
+  }
+  const code = String(randomInt(100000, 1000000));
+  if (!(await mail.sendEmailChangeCode(email, code, user.username))) {
+    throw new ServiceError(502, "could not send the email, try again");
+  }
+  user.pendingEmail = email;
+  user.pendingEmailCode = code;
+  user.pendingEmailAt = new Date();
+  await saveUser(user);
+}
+
+/** Step 2: verify the code that went to the new address. Returns the
+ *  account's new email. */
+export async function confirmEmailChange(
+  userId: string,
+  code: string | undefined,
+): Promise<string> {
+  const user = await findUserById(userId);
+  if (!user) throw new ServiceError(401, "unauthorized");
+  const issuedAt = user.pendingEmailAt?.getTime() ?? 0;
+  if (
+    !user.pendingEmail ||
+    !user.pendingEmailCode ||
+    user.pendingEmailCode !== (code ?? "").trim() ||
+    Date.now() - issuedAt > EMAIL_CHANGE_TTL_MS
+  ) {
+    throw new ServiceError(400, "invalid or expired verification code");
+  }
+  // The address may have been taken while the code was in flight.
+  const target = user.pendingEmail;
+  clearPendingEmail(user);
+  if (await findUserByEmail(target)) {
+    await saveUser(user);
+    throw new ServiceError(409, "email already registered");
+  }
+  user.email = target;
+  user.emailVerified = true;
+  await saveUser(user);
+  return user.email;
 }
 
 export async function changePassword(

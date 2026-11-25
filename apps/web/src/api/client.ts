@@ -58,6 +58,13 @@ function expireSession(): void {
   }
 }
 
+/** Token endpoints answer 401 on their own account (bad credentials, a
+ *  dead refresh token): running them through a refresh would mask that
+ *  or loop. Every other authed call — /api/auth/me and the password
+ *  change included — retries once with a refreshed access token. */
+const TOKEN_ENDPOINTS =
+  /^\/api\/auth\/(login|register|verify|refresh|logout)\b/;
+
 export async function api<T = unknown>(
   path: string,
   options: RequestInit = {},
@@ -74,7 +81,7 @@ export async function api<T = unknown>(
       ...options.headers,
     },
   });
-  if (res.status === 401 && retry && !path.startsWith("/api/auth/")) {
+  if (res.status === 401 && retry && !TOKEN_ENDPOINTS.test(path)) {
     if (await tryRefresh()) return api<T>(path, options, false);
     expireSession();
   }
@@ -100,7 +107,7 @@ export async function apiBlob(path: string, retry = true): Promise<Blob> {
       ? { authorization: `Bearer ${auth.accessToken}` }
       : undefined,
   });
-  if (res.status === 401 && retry && !path.startsWith("/api/auth/")) {
+  if (res.status === 401 && retry && !TOKEN_ENDPOINTS.test(path)) {
     if (await tryRefresh()) return apiBlob(path, false);
     expireSession();
   }
@@ -147,8 +154,22 @@ export function apiBlobProgress(
   });
 }
 
+/** The signed-in user as the server describes them — the same shape
+ *  comes back from login, register and /api/auth/me. */
+export interface Me {
+  id: string;
+  username: string;
+  role: string;
+  enabled: boolean;
+  /** Account preferences; null = never stored, follow this browser. */
+  locale: string | null;
+  theme: string | null;
+  email: string | null;
+  emailVerified: boolean;
+}
+
 export interface AuthResponse extends StoredAuth {
-  user: { id: string; username: string; role: string; enabled: boolean };
+  user: Me;
 }
 
 export async function login(
@@ -164,7 +185,7 @@ export async function login(
 }
 
 export interface RegisterResponse {
-  user: { id: string; username: string; role: string; enabled: boolean };
+  user: Me;
   accessToken?: string;
   refreshToken?: string;
   status: "created" | "verify" | "pending";

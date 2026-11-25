@@ -108,14 +108,17 @@ export async function revokeSession(refresh: string): Promise<boolean> {
   return (res.affected ?? 0) > 0;
 }
 
+/** Revoke every still-live session of the user except `keepRefresh`.
+ *  Returns how many sessions were revoked. */
 export async function revokeOtherSessions(
   userId: string,
   keepRefresh: string,
-): Promise<void> {
-  await sessionRepo().update(
-    { userId, refreshHash: Not(sha256(keepRefresh)) },
+): Promise<number> {
+  const res = await sessionRepo().update(
+    { userId, refreshHash: Not(sha256(keepRefresh)), revokedAt: IsNull() },
     { revokedAt: new Date() },
   );
+  return res.affected ?? 0;
 }
 
 export async function revokeAllSessions(userId: string): Promise<void> {

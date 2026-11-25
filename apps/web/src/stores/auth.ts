@@ -1,13 +1,8 @@
 import { defineStore } from "pinia";
 import { ref } from "vue";
-import { api, clearAuth, loadAuth } from "@/api/client";
+import { api, clearAuth, loadAuth, type Me } from "@/api/client";
 
-export interface Me {
-  id: string;
-  username: string;
-  role: string;
-  enabled: boolean;
-}
+export type { Me };
 
 export const useAuthStore = defineStore("auth", () => {
   const user = ref<Me | null>(null);
@@ -32,5 +27,10 @@ export const useAuthStore = defineStore("auth", () => {
     if (!me) clearAuth();
   }
 
-  return { user, ready, restore, setUser };
+  /** Merge fields into the signed-in user after a settings change. */
+  function patchUser(changes: Partial<Me>): void {
+    if (user.value) user.value = { ...user.value, ...changes };
+  }
+
+  return { user, ready, restore, setUser, patchUser };
 });

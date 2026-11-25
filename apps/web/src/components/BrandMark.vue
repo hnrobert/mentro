@@ -21,7 +21,9 @@ const logoUrl = `${import.meta.env.BASE_URL}mentro-logo.svg`;
       class="shrink-0"
       :class="compact ? 'size-8' : 'size-10'"
     />
-    <div class="min-w-0">
+    <!-- `data-brand-text`: the phone header drops the words on very narrow
+         screens and keeps the tile (see App.vue). -->
+    <div data-brand-text class="min-w-0">
       <div
         class="truncate text-sm font-semibold leading-tight"
         :class="compact ? '' : 'sm:text-base'"

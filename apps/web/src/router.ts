@@ -1,4 +1,8 @@
-import { createRouter, createWebHistory } from "vue-router";
+import {
+  createRouter,
+  createWebHistory,
+  type RouteLocationRaw,
+} from "vue-router";
 import { loadAuth } from "@/api/client";
 
 const router = createRouter({
@@ -25,37 +29,33 @@ const router = createRouter({
       component: () => import("@/views/AssetDetailView.vue"),
     },
     {
-      path: "/settings/sources",
-      name: "settings-sources",
+      path: "/settings",
+      name: "settings",
       component: () => import("@/views/SettingsView.vue"),
     },
-    {
-      path: "/settings/users",
-      name: "settings-users",
-      component: () => import("@/views/SettingsView.vue"),
-    },
+    // Settings used to be one route per tab. Old links and bookmarks
+    // land on the same section of the single page.
+    { path: "/settings/sources", redirect: SETTINGS_SECTION("sources") },
+    { path: "/settings/users", redirect: SETTINGS_SECTION("users") },
     {
       path: "/settings/groups",
-      name: "settings-groups",
-      component: () => import("@/views/SettingsView.vue"),
+      redirect: SETTINGS_SECTION("user-groups"),
     },
     {
       path: "/settings/translation",
-      name: "settings-translation",
-      component: () => import("@/views/SettingsView.vue"),
+      redirect: SETTINGS_SECTION("translation"),
     },
-    {
-      path: "/settings/models",
-      name: "settings-models",
-      component: () => import("@/views/SettingsView.vue"),
-    },
+    { path: "/settings/models", redirect: SETTINGS_SECTION("models") },
     {
       path: "/settings/registration",
-      name: "settings-registration",
-      component: () => import("@/views/SettingsView.vue"),
+      redirect: SETTINGS_SECTION("registration"),
     },
   ],
 });
+
+function SETTINGS_SECTION(section: string): RouteLocationRaw {
+  return { name: "settings", hash: `#${section}` };
+}
 
 router.beforeEach((to) => {
   if (to.name !== "login" && !loadAuth()) return { name: "login" };

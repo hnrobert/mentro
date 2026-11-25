@@ -40,6 +40,18 @@ export async function findUserByName(
   return userRepo(m).findOneBy({ username });
 }
 
+/** Case-insensitive email lookup (addresses are stored as typed at
+ *  registration, so an exact match would miss case variants). */
+export async function findUserByEmail(
+  email: string,
+  m?: Q,
+): Promise<User | null> {
+  return userRepo(m)
+    .createQueryBuilder("user")
+    .where("LOWER(user.email) = LOWER(:email)", { email })
+    .getOne();
+}
+
 export async function countUsers(m?: Q): Promise<number> {
   return userRepo(m).count();
 }

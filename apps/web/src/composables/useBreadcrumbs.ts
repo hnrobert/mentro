@@ -1,6 +1,7 @@
 import type { RouteLocationNormalized } from "vue-router";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { useRoute } from "vue-router";
+import { i18n } from "@/i18n";
 
 export interface BreadcrumbItem {
   label: string;
@@ -8,35 +9,41 @@ export interface BreadcrumbItem {
   to?: string;
 }
 
-const SETTINGS_LABELS: Record<string, string> = {
-  sources: "Sources",
-  users: "Users",
-  groups: "Groups",
-  translation: "Translation",
-  models: "Models",
-  registration: "Registration",
-};
+/** The current page's own, more specific label: the settings section in
+ *  view, an asset's file name. Route `meta` cannot do this job — it is
+ *  not reactive, so a label written there after data arrives never
+ *  reaches the trail. Keyed by route name so one page can never clear
+ *  or overwrite another's label. */
+const pageLabel = ref<{ route: string; label: string } | null>(null);
+
+export function setPageLabel(routeName: string, label: string): void {
+  pageLabel.value = { route: routeName, label };
+}
+
+export function clearPageLabel(routeName: string): void {
+  if (pageLabel.value?.route === routeName) pageLabel.value = null;
+}
 
 function buildTrail(route: RouteLocationNormalized): BreadcrumbItem[] {
+  const t = i18n.global.t;
   const settings: BreadcrumbItem = {
-    label: "Settings",
-    to: "/settings/sources",
+    label: t("settings.title"),
+    to: "/settings",
   };
-  const library: BreadcrumbItem = { label: "Library", to: "/library" };
+  const library: BreadcrumbItem = { label: t("nav.library"), to: "/library" };
+  const own =
+    pageLabel.value && pageLabel.value.route === route.name
+      ? pageLabel.value.label
+      : undefined;
 
   if (route.path === "/library") return [library];
-  // Asset detail: /library/:id — label supplied by the page via meta.
+  // Asset detail: /library/:id — the page supplies the file name.
   if (route.name === "asset-detail") {
-    return [
-      library,
-      { label: String(route.meta.breadcrumb ?? route.params.id) },
-    ];
+    return [library, { label: own ?? String(route.params.id) }];
   }
-  if (route.path.startsWith("/settings/")) {
-    const tab =
-      SETTINGS_LABELS[String(route.name).replace("settings-", "")] ??
-      "Settings";
-    return [settings, { label: tab }];
+  // Settings is one page; the trail names the section in view.
+  if (route.path === "/settings" || route.path.startsWith("/settings/")) {
+    return own ? [settings, { label: own }] : [settings];
   }
   return [];
 }

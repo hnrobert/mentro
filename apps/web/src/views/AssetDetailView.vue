@@ -15,6 +15,7 @@ import PermissionDialog from "@/components/PermissionDialog.vue";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCartStore } from "@/stores/cart";
+import { clearPageLabel, setPageLabel } from "@/composables/useBreadcrumbs";
 
 const route = useRoute();
 const router = useRouter();
@@ -120,8 +121,11 @@ async function load(): Promise<void> {
     );
     asset.value = res.asset;
     units.value = res.units;
-    // Breadcrumb label for App.vue's trail (file name).
-    route.meta.breadcrumb = res.asset.path.split("/").pop() ?? res.asset.id;
+    // Breadcrumb label for the shell's trail (file name).
+    setPageLabel(
+      "asset-detail",
+      res.asset.path.split("/").pop() ?? res.asset.id,
+    );
     // Deep link (?page=N from search): open at that page and scroll it
     // into view; otherwise show the first page. No history push — the
     // deep link itself IS the first entry.
@@ -371,6 +375,7 @@ function toggleAll(): void {
 onUnmounted(() => {
   for (const url of previews.value.values()) URL.revokeObjectURL(url);
   xlMq?.removeEventListener("change", onXlChange);
+  clearPageLabel("asset-detail");
 });
 
 onMounted(() => {
