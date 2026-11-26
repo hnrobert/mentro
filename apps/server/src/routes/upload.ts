@@ -4,7 +4,11 @@ import type { FastifyInstance } from "fastify";
 import type { Source } from "../db/entities";
 import type { WorkerClient } from "../worker/client";
 import type { Config } from "../lib/config";
-import { ingestUpload, type UploadOutcome } from "../services/upload.service";
+import {
+  fieldValue,
+  ingestUpload,
+  type UploadOutcome,
+} from "../services/upload.service";
 import { ServiceError } from "../lib/errors";
 import {
   findAssetByFileNameInGroup,
@@ -59,31 +63,27 @@ export function registerUploadRoutes(
         limits: { fileSize: deps.config.maxUploadBytes },
       });
       // attachFieldsToBody is off — non-file fields ride on the first
-      // file part (part.fields); request.body stays undefined.
-      let dir = "";
+      // file part (part.fields); request.body stays undefined. They have
+      // to precede the files in the request.
       const uploader = request.user?.id ?? null;
-      let overwrite = false;
       let mtimes: Array<{ name: string; lastModified: number }> = [];
       const it = parts[Symbol.asyncIterator]();
       const first = await it.next();
       if (first.done) return reply.code(201).send({ uploaded: [] });
       const firstPart = first.value;
-      const field = (k: string): string | undefined => {
-        const v = (firstPart as { fields?: Record<string, unknown> }).fields?.[
-          k
-        ];
-        return typeof v === "string" ? v : undefined;
-      };
-      dir = (field("dir") ?? "").replace(/^[./]+/, "");
-      overwrite = field("overwrite") === "true";
+      const firstFields = (firstPart as { fields?: Record<string, unknown> })
+        .fields;
+      const dir = (fieldValue(firstFields, "dir") ?? "").replace(/^[./]+/, "");
+      const overwrite = fieldValue(firstFields, "overwrite") === "true";
       try {
-        mtimes = JSON.parse(field("meta") ?? "[]");
+        const parsed: unknown = JSON.parse(
+          fieldValue(firstFields, "meta") ?? "[]",
+        );
+        mtimes = Array.isArray(parsed) ? parsed : [];
       } catch {
         mtimes = [];
       }
       // Re-wrap the peeked part back into a file iterable.
-      const firstFields = (firstPart as { fields?: Record<string, unknown> })
-        .fields;
       const files = (async function* () {
         yield { ...firstPart, fields: firstFields } as typeof firstPart;
         let nxt = await it.next();
@@ -93,12 +93,11 @@ export function registerUploadRoutes(
         }
       })();
       try {
-        const uploaded = await ingestUpload(deps, files, {
-          dir,
-          uploader,
-          overwrite,
-          mtimes,
-        });
+        const uploaded = await ingestUpload(
+          { worker: deps.worker, poolSource: deps.poolSource },
+          files,
+          { dir, uploader, overwrite, mtimes },
+        );
         return reply.code(201).send({ uploaded });
       } catch (err) {
         if (err instanceof ServiceError && err.message === "duplicate") {

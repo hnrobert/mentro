@@ -16,7 +16,6 @@ import { registerAuthRoutes } from "./routes/auth";
 import { registerAdminRoutes } from "./routes/admin";
 import { registerModelRoutes } from "./routes/models";
 import { registerAccountRoutes } from "./routes/account";
-import { registerSourceRoutes } from "./routes/sources";
 import { onFsEvent } from "./pipeline/fs-events";
 import { registerAssetRoutes } from "./routes/assets";
 import { registerLibraryRoutes } from "./routes/library";
@@ -169,8 +168,9 @@ async function main(): Promise<void> {
 
   registerAuthRoutes(app, { config, jwtSecret });
 
-  // Asset pool: self-owned source under <data>/pool + MENTRO_SOURCES mounts.
-  const poolSourcePromise = ensurePoolSource(config.dataDir);
+  // The asset pool (the one self-owned source, at MENTRO_POOL_DIR)
+  // plus any MENTRO_SOURCES mounts.
+  const poolSourcePromise = ensurePoolSource();
   await poolSourcePromise;
   await mountEnvSources(worker);
   registerUploadRoutes(app, {
@@ -181,9 +181,8 @@ async function main(): Promise<void> {
   registerAdminRoutes(app, { jwtSecret });
   registerModelRoutes(app, { jwtSecret });
   registerAccountRoutes(app, { jwtSecret });
-  registerSourceRoutes(app, { worker, jwtSecret });
   registerAssetRoutes(app, pool);
-  registerLibraryRoutes(app, { jwtSecret });
+  registerLibraryRoutes(app, { jwtSecret, worker });
   // Services throw ServiceError(code, message); map it once here so
   // every thin route handler can simply await the service.
   app.setErrorHandler((err, _request, reply) => {

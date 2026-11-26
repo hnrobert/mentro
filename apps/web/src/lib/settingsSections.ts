@@ -6,7 +6,6 @@
 import type { Component } from "vue";
 import {
   Bot,
-  HardDrive,
   Languages,
   Settings2,
   ShieldCheck,
@@ -18,7 +17,6 @@ import {
 export type SettingsSectionId =
   | "preferences"
   | "account-security"
-  | "sources"
   | "user-groups"
   | "users"
   | "registration"
@@ -51,7 +49,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     minRole: "user",
     icon: ShieldCheck,
   },
-  { id: "sources", group: "admin", minRole: "admin", icon: HardDrive },
   { id: "user-groups", group: "admin", minRole: "admin", icon: UsersRound },
   { id: "users", group: "admin", minRole: "super_admin", icon: Users },
   {

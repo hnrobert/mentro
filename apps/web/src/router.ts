@@ -35,7 +35,8 @@ const router = createRouter({
     },
     // Settings used to be one route per tab. Old links and bookmarks
     // land on the same section of the single page.
-    { path: "/settings/sources", redirect: SETTINGS_SECTION("sources") },
+    // The mounted-directories tab is gone (the pool is the only source).
+    { path: "/settings/sources", redirect: { name: "settings" } },
     { path: "/settings/users", redirect: SETTINGS_SECTION("users") },
     {
       path: "/settings/groups",

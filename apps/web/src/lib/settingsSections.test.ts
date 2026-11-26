@@ -30,14 +30,13 @@ describe("sectionsForRole", () => {
     expect(ids("admin")).toEqual([
       "preferences",
       "account-security",
-      "sources",
       "user-groups",
     ]);
   });
 
   it("gives a super admin everything, in display order", () => {
     expect(ids("super_admin")).toEqual(SETTINGS_SECTIONS.map((s) => s.id));
-    expect(ids("super_admin")).toHaveLength(8);
+    expect(ids("super_admin")).toHaveLength(7);
   });
 
   it("never shows an administration section to an unknown role", () => {
@@ -63,12 +62,17 @@ describe("sectionMatches", () => {
   });
 
   it("matches a title or description, ignoring case", () => {
-    expect(sectionMatches(byId("sources"), "mounted", text)).toBe(true);
-    expect(sectionMatches(byId("sources"), "MOUNTED DIRECTORIES", text)).toBe(
+    expect(sectionMatches(byId("registration"), "approval", text)).toBe(true);
+    expect(sectionMatches(byId("registration"), "REGISTRATION", text)).toBe(
       true,
     );
     expect(sectionMatches(byId("user-groups"), "granted", text)).toBe(true);
-    expect(sectionMatches(byId("sources"), "glossary", text)).toBe(false);
+    expect(sectionMatches(byId("registration"), "glossary", text)).toBe(false);
+  });
+
+  it("the mounted-directories section is gone: the pool is the only source", () => {
+    expect(SETTINGS_SECTIONS.map((s) => s.id)).not.toContain("sources");
+    expect(sectionMatches(byId("models"), "mounted", text)).toBe(false);
   });
 
   it("matches the keywords, so technical terms find their section", () => {

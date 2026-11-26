@@ -110,27 +110,6 @@ export async function findAssetByMd5(
     .getOne();
 }
 
-export async function findAssetsBySource(
-  sourceId: string,
-  m?: Q,
-): Promise<Asset[]> {
-  return assetRepo(m).findBy({ sourceId });
-}
-
-export async function countAssetsBySource(
-  sourceId: string,
-  m?: Q,
-): Promise<number> {
-  return assetRepo(m).countBy({ sourceId });
-}
-
-export async function countDoneAssetsBySource(
-  sourceId: string,
-  m?: Q,
-): Promise<number> {
-  return assetRepo(m).countBy({ sourceId, extractionStatus: "done" });
-}
-
 export async function saveAssets(items: Asset[], m?: Q): Promise<void> {
   await assetRepo(m).save(items);
 }

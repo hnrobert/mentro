@@ -112,12 +112,6 @@ export default {
         keywords:
           "password email mail sign out devices sessions security 密码 邮箱 邮件 退出 登录 设备 安全",
       },
-      sources: {
-        title: "挂载目录",
-        description: "被索引进资料库的服务器目录。",
-        keywords:
-          "mounted directories mount folder path scan rescan watch pool 挂载 目录 路径 扫描 文件夹",
-      },
       "user-groups": {
         title: "用户组",
         description: "可以整体授权的用户组。",
@@ -149,6 +143,10 @@ export default {
           "llm endpoints api key base url default openai model 模型 接口 密钥 默认",
       },
     },
+  },
+  library: {
+    rescan: "重新扫描资料库",
+    rescanStarted: "已开始重新扫描，列表稍后会自动刷新",
   },
   toast: { sessionExpired: "登录已过期，请重新登录" },
 };

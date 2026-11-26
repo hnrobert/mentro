@@ -2,7 +2,6 @@ import { AppDataSource } from "../db/data-source";
 import {
   Permission,
   Setting,
-  Source,
   User,
   UserGroup,
   UserGroupMember,
@@ -10,7 +9,7 @@ import {
 import type { EntityManager } from "typeorm";
 
 /** Small aggregates (users, sessions, groups of users, permissions,
- *  sources, settings) — one repository file keeps the layer tidy
+ *  settings) — one repository file keeps the layer tidy
  *  without one-file-per-triviality churn. */
 
 type Q = EntityManager;
@@ -164,38 +163,6 @@ export async function findPermissionsOfTarget(
 
 export async function deletePermission(id: string, m?: Q): Promise<void> {
   await permissionRepo(m).delete({ id });
-}
-
-// --- sources ---------------------------------------------------------------
-
-export function sourceRepo(m?: Q) {
-  return em(m).getRepository(Source);
-}
-
-export async function findSources(m?: Q): Promise<Source[]> {
-  return sourceRepo(m).find({ order: { addedAt: "ASC" } });
-}
-
-export async function findSourceById(
-  id: string,
-  m?: Q,
-): Promise<Source | null> {
-  return sourceRepo(m).findOneBy({ id });
-}
-
-export async function findSourceByRootPath(
-  rootPath: string,
-  m?: Q,
-): Promise<Source | null> {
-  return sourceRepo(m).findOneBy({ rootPath });
-}
-
-export async function saveSource(source: Source, m?: Q): Promise<Source> {
-  return sourceRepo(m).save(source);
-}
-
-export async function deleteSource(id: string, m?: Q): Promise<void> {
-  await sourceRepo(m).delete({ id });
 }
 
 // --- settings --------------------------------------------------------------

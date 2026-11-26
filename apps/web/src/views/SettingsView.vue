@@ -21,7 +21,6 @@ import Button from "@/components/ui/Button.vue";
 import SettingsSearch from "@/components/settings/SettingsSearch.vue";
 import PreferencesSection from "@/components/settings/PreferencesSection.vue";
 import AccountSecuritySection from "@/components/settings/AccountSecuritySection.vue";
-import SourcesSection from "@/components/settings/SourcesSection.vue";
 import UserGroupsSection from "@/components/settings/UserGroupsSection.vue";
 import UsersSection from "@/components/settings/UsersSection.vue";
 import RegistrationSection from "@/components/settings/RegistrationSection.vue";
@@ -47,7 +46,6 @@ import { clearPageLabel, setPageLabel } from "@/composables/useBreadcrumbs";
 const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   preferences: PreferencesSection,
   "account-security": AccountSecuritySection,
-  sources: SourcesSection,
   "user-groups": UserGroupsSection,
   users: UsersSection,
   registration: RegistrationSection,

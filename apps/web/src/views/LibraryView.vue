@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { Pencil, Plus, Shield, Trash2 } from "lucide-vue-next";
+import { Pencil, Plus, RefreshCw, Shield, Trash2 } from "lucide-vue-next";
+import { useI18n } from "vue-i18n";
 import PermissionDialog from "@/components/PermissionDialog.vue";
 import { useAuthStore } from "@/stores/auth";
 import { toast } from "vue-sonner";
 import { confirmDialog } from "@/lib/confirm";
+import { toastApiError } from "@/lib/toastApiError";
 
 const authStore = useAuthStore();
+const { t } = useI18n();
+/** Content admins and up: may change the pool (permissions, rescan). */
+const canManage = computed(
+  () =>
+    authStore.user?.role === "super_admin" || authStore.user?.role === "admin",
+);
 const permTarget = ref<{
   targetType: "group" | "asset";
   targetId: string;
@@ -22,6 +30,7 @@ import {
   fetchGroups,
   fetchLibrary,
   renameGroup,
+  rescanLibrary,
   type GroupNode,
   type LibraryAsset,
 } from "@/api/library";
@@ -323,7 +332,39 @@ function flatten(
   return out;
 }
 
-onUnmounted(() => stopResize());
+// --- manual rescan ----------------------------------------------------------
+// The page gets no live events from the server, and a rescan runs in the
+// background: re-read the list a moment after starting one, twice (a
+// large pool takes a few seconds).
+const rescanTimers: number[] = [];
+const rescanBusy = ref(false);
+
+async function rescan(): Promise<void> {
+  if (rescanBusy.value) return;
+  rescanBusy.value = true;
+  try {
+    await rescanLibrary();
+    toast.success(t("library.rescanStarted"));
+    for (const delay of [2000, 6000]) {
+      rescanTimers.push(
+        window.setTimeout(() => {
+          void loadGroups();
+          void loadAssets();
+          emit("library-changed");
+        }, delay),
+      );
+    }
+  } catch (err) {
+    toastApiError(err);
+  } finally {
+    rescanBusy.value = false;
+  }
+}
+
+onUnmounted(() => {
+  stopResize();
+  for (const id of rescanTimers) clearTimeout(id);
+});
 
 onMounted(() => {
   void loadGroups();
@@ -367,10 +408,7 @@ onMounted(() => {
           </button>
           <span class="ml-1 hidden shrink-0 gap-0.5 group-hover:flex">
             <button
-              v-if="
-                authStore.user?.role === 'super_admin' ||
-                authStore.user?.role === 'admin'
-              "
+              v-if="canManage"
               class="px-1 text-xs text-muted-foreground hover:text-foreground"
               title="Permissions"
               @click.stop="
@@ -441,7 +479,25 @@ onMounted(() => {
           class="max-w-xs"
           placeholder="Filter by filename..."
         />
-        <span class="ml-auto text-sm text-muted-foreground">
+        <!-- Files copied into the pool by hand (or a watcher that missed
+             them) show up after a rescan. -->
+        <Button
+          v-if="canManage"
+          variant="outline"
+          size="sm"
+          class="ml-auto shrink-0"
+          :disabled="rescanBusy"
+          :title="t('library.rescan')"
+          :aria-label="t('library.rescan')"
+          @click="rescan"
+        >
+          <RefreshCw :class="['h-4 w-4', rescanBusy ? 'animate-spin' : '']" />
+          <span class="hidden sm:inline">{{ t("library.rescan") }}</span>
+        </Button>
+        <span
+          class="text-sm text-muted-foreground"
+          :class="canManage ? '' : 'ml-auto'"
+        >
           {{ total }} files
         </span>
       </div>

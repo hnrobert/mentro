@@ -118,12 +118,6 @@ export default {
         keywords:
           "password email mail sign out devices sessions security 密码 邮箱 邮件 退出 登录 设备 安全",
       },
-      sources: {
-        title: "Mounted directories",
-        description: "Server directories that are indexed into the library.",
-        keywords:
-          "mounted directories mount folder path scan rescan watch pool 挂载 目录 路径 扫描 文件夹",
-      },
       "user-groups": {
         title: "User groups",
         description: "Groups of users that permissions can be granted to.",
@@ -156,6 +150,10 @@ export default {
           "llm endpoints api key base url default openai model 模型 接口 密钥 默认",
       },
     },
+  },
+  library: {
+    rescan: "Rescan library",
+    rescanStarted: "Rescan started — the list refreshes in a few seconds",
   },
   toast: { sessionExpired: "Session expired — sign in again" },
 };

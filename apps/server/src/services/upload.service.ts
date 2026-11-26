@@ -9,10 +9,10 @@ import { create } from "@bufbuild/protobuf";
 import { UnpackRequestSchema } from "@mentro/protocol";
 import type { Source } from "../db/entities";
 import { findAssetByFileNameInGroup } from "../repositories/asset.repository";
+import { poolAbs } from "../storage/pool-paths";
 import { runSourceScan } from "../pipeline/scan";
 import { publish } from "../lib/bus";
 import type { WorkerClient } from "../worker/client";
-import type { Config } from "../lib/config";
 import { ServiceError } from "../lib/errors";
 
 /** Extensions the worker can unpack (keep in sync with worker unpack.rs). */
@@ -32,6 +32,27 @@ const ARCHIVE_EXTS = new Set([
 function safeName(name: string): string {
   const base = path.basename(name).replaceAll(/[/\\]/g, "_");
   return base.replace(/[^\p{L}\p{N}._-]+/gu, "_").slice(-120) || "file";
+}
+
+/** Value of a non-file multipart field as seen on a file part.
+ *  @fastify/multipart hands every parsed field over wrapped in a
+ *  descriptor (`{ value, … }`), or as an array of those when the name
+ *  repeats — a plain string never appears there. Fields only show up on
+ *  parts parsed AFTER them, so clients must send them before the files. */
+export function fieldValue(
+  fields: Record<string, unknown> | undefined,
+  name: string,
+): string | undefined {
+  const raw = fields?.[name];
+  const first: unknown = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof first === "string") return first;
+  if (first && typeof first === "object" && "value" in first) {
+    const value = (first as { value: unknown }).value;
+    if (typeof value === "string") return value;
+    // a part sent with a JSON content type arrives already parsed
+    return value === undefined ? undefined : JSON.stringify(value);
+  }
+  return undefined;
 }
 
 export interface UploadOutcome {
@@ -75,11 +96,7 @@ export interface IncomingFile {
  *  when a same-name file exists in the target group and the client did
  *  not confirm overwrite. */
 export async function ingestUpload(
-  deps: {
-    config: Config;
-    worker: WorkerClient;
-    poolSource: () => Promise<Source>;
-  },
+  deps: { worker: WorkerClient; poolSource: () => Promise<Source> },
   files: AsyncIterable<IncomingFile>,
   opts: {
     /** Pool-relative target directory ("" = root). */
@@ -95,21 +112,22 @@ export async function ingestUpload(
   const outcomes: UploadOutcome[] = [];
   let fileIndex = 0;
   let metaList = opts.mtimes ?? [];
-  const uploadRoot = path.join(deps.config.dataDir, "pool", opts.dir);
+  // Files live in the pool and nowhere else: <pool>/<dir>/<name>.
+  let uploadRoot: string;
+  try {
+    uploadRoot = path.resolve(poolAbs(opts.dir));
+  } catch {
+    throw new ServiceError(400, "invalid target directory");
+  }
   fs.mkdirSync(uploadRoot, { recursive: true });
 
   for await (const part of files) {
-    // Late meta (files-first clients): first part carrying it wins.
-    const late = part.fields?.meta;
-    const lateStr =
-      typeof late === "string"
-        ? late
-        : late && typeof late === "object" && "value" in (late as object)
-          ? String((late as { value: unknown }).value)
-          : undefined;
-    if (metaList.length === 0 && lateStr) {
+    // Late meta (files-first clients): the first part carrying it wins.
+    const late = fieldValue(part.fields, "meta");
+    if (metaList.length === 0 && late) {
       try {
-        metaList = JSON.parse(lateStr);
+        const parsed: unknown = JSON.parse(late);
+        metaList = Array.isArray(parsed) ? parsed : [];
       } catch {
         metaList = [];
       }
@@ -150,7 +168,7 @@ export async function ingestUpload(
     setPendingUpload(stored, opts.uploader);
   }
 
-  // Rescan the pool source so unpacked/stored files get indexed.
+  // Rescan the pool so stored/unpacked files get indexed.
   const pool = await deps.poolSource();
   void runSourceScan(pool, deps.worker, { pendingMeta: takePendingMeta() })
     .then((o) => publish({ event: "scan.finished", sourceId: pool.id, ...o }))
@@ -163,7 +181,7 @@ async function storePart(
   stream: NodeJS.ReadableStream,
   stored: string,
   name: string,
-  deps: { config: Config; worker: WorkerClient },
+  deps: { worker: WorkerClient },
 ): Promise<UploadOutcome> {
   const out = fs.createWriteStream(stored);
   stream.pipe(out);
@@ -183,11 +201,11 @@ async function storePart(
   const ext = path.extname(name).slice(1).toLowerCase();
   if (!ARCHIVE_EXTS.has(ext)) return outcome;
 
-  // Unpack next to the upload: pool/<ulid>-<stem>/
+  // Unpack into the directory the archive was uploaded to, under a
+  // unique name: <dir>/<ulid>-<stem>/ (so two archives never merge).
   const stem = name.slice(0, name.length - ext.length - 1) || "archive";
   const destDir = path.join(
-    deps.config.dataDir,
-    "pool",
+    path.dirname(stored),
     `${ulid()}-${safeName(stem)}`,
   );
   const resp = await deps.worker.request({

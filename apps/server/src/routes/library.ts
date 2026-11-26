@@ -4,6 +4,8 @@
 
 import type { FastifyInstance } from "fastify";
 import { authGuard, contentAdminGuard } from "../auth/guards";
+import type { WorkerClient } from "../worker/client";
+import { rescanPool } from "../storage/pool-source";
 import {
   createGroup,
   deleteAssetCompletely,
@@ -16,7 +18,7 @@ import {
 
 export function registerLibraryRoutes(
   app: FastifyInstance,
-  deps: { jwtSecret: Uint8Array },
+  deps: { jwtSecret: Uint8Array; worker: WorkerClient },
 ) {
   const contentGuarded = {
     preHandler: [authGuard(deps), contentAdminGuard()],
@@ -91,6 +93,13 @@ export function registerLibraryRoutes(
   // Delete asset: index + disk file, uniformly (uploaded or mounted).
   app.delete<{ Params: { id: string } }>("/api/assets/:id", async (request) => {
     await deleteAssetCompletely(request.user!, request.params.id);
+    return { ok: true };
+  });
+
+  // Manual refresh: files copied into the pool by hand (or a watcher that
+  // missed them) show up after this. The scan runs in the background.
+  app.post("/api/library/rescan", contentGuarded, async () => {
+    await rescanPool(deps.worker);
     return { ok: true };
   });
 }

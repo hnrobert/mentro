@@ -79,6 +79,12 @@ export function fetchLibrary(params: {
   return api(`/api/library?${search.toString()}`);
 }
 
+/** Rescan the asset pool in the background — for files copied into it
+ *  by hand. Content admins and up. */
+export function rescanLibrary(): Promise<{ ok: true }> {
+  return api("/api/library/rescan", { method: "POST" });
+}
+
 export function moveAsset(
   id: string,
   dir: string | null,
