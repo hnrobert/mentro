@@ -7,6 +7,7 @@ import Label from "@/components/ui/Label.vue";
 import {
   createGroup,
   fetchGroups,
+  flattenGroups,
   uploadToGroup,
   type GroupNode,
 } from "@/api/library";
@@ -23,10 +24,24 @@ const duplicate = ref<{ fileName: string } | null>(null);
 const newGroupName = ref("");
 const showNewGroup = ref(false);
 
+// Nested groups sit four no-break spaces in per level: a dropdown
+// option cannot be indented with styles, and ordinary spaces collapse.
+const INDENT = "\u00A0\u00A0\u00A0\u00A0";
+
 async function loadGroups(): Promise<void> {
   try {
     const tree = await fetchGroups();
     groups.value = tree.groups;
+    // The remembered group may have been deleted meanwhile. Left as it
+    // is, the dropdown would show the pool root while the upload went to
+    // the old group — and brought its directory back.
+    const remembered = selectedDir.value;
+    if (
+      remembered &&
+      !flattenGroups(tree.groups).some((r) => r.group.id === remembered)
+    ) {
+      selectedDir.value = "";
+    }
   } catch {
     groups.value = [];
   }
@@ -99,8 +114,12 @@ async function addGroup(): Promise<void> {
           class="h-9 rounded-md border border-input bg-background px-2 text-sm"
         >
           <option value="">Pool root (ungrouped)</option>
-          <option v-for="g in groups" :key="g.id" :value="g.id">
-            {{ g.name }}（{{ g.fileCount }}）
+          <option
+            v-for="{ group, depth } in flattenGroups(groups)"
+            :key="group.id"
+            :value="group.id"
+          >
+            {{ INDENT.repeat(depth) }}{{ group.name }}（{{ group.fileCount }}）
           </option>
         </select>
       </div>

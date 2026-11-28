@@ -34,6 +34,22 @@ export function fetchGroups(): Promise<GroupTree> {
   return api<GroupTree>("/api/groups");
 }
 
+/** One group as a flat list shows it. */
+export interface GroupRow {
+  group: GroupNode;
+  /** Levels below the top: 0 for a group at the root of the pool. */
+  depth: number;
+}
+
+/** The whole tree as one list, children right after their parent — for
+ *  dropdowns, which cannot show a hierarchy. */
+export function flattenGroups(nodes: GroupNode[], depth = 0): GroupRow[] {
+  return nodes.flatMap((group) => [
+    { group, depth },
+    ...flattenGroups(group.children ?? [], depth + 1),
+  ]);
+}
+
 export function createGroup(
   name: string,
   parentId: string,
