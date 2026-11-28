@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flattenGroups, type GroupNode } from "./library";
+import { flattenGroups, GROUP_INDENT, type GroupNode } from "./library";
 
 /** A group with just what the tree holds (the API adds more). */
 const group = (id: string, children: GroupNode[] = []): GroupNode =>
@@ -48,5 +48,12 @@ describe("flattenGroups", () => {
 
   it("of an empty tree is empty", () => {
     expect(flattenGroups([])).toEqual([]);
+  });
+});
+
+describe("GROUP_INDENT", () => {
+  it("is made of no-break spaces only: ordinary ones collapse in an option", () => {
+    expect(GROUP_INDENT.length).toBeGreaterThan(0);
+    expect([...GROUP_INDENT].every((c) => c === "\u00A0")).toBe(true);
   });
 });

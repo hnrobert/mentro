@@ -11,7 +11,13 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import Button from "@/components/ui/Button.vue";
 import { api, apiBlob } from "@/api/client";
-import { moveAsset, fetchGroups, type GroupNode } from "@/api/library";
+import {
+  moveAsset,
+  fetchGroups,
+  flattenGroups,
+  GROUP_INDENT,
+  type GroupNode,
+} from "@/api/library";
 import PdfPreview from "@/components/PdfPreview.vue";
 import {
   ChevronRight,
@@ -184,10 +190,6 @@ function fmtSize(n: number): string {
   if (n > 1e9) return `${(n / 1e9).toFixed(1)} GB`;
   if (n > 1e6) return `${(n / 1e6).toFixed(1)} MB`;
   return `${(n / 1e3).toFixed(0)} KB`;
-}
-
-function flatten(nodes: GroupNode[]): GroupNode[] {
-  return nodes.flatMap((n) => [n, ...flatten(n.children)]);
 }
 
 function previewUrl(): string {
@@ -520,8 +522,12 @@ onMounted(() => {
               @change="changeGroup"
             >
               <option value="">Ungrouped</option>
-              <option v-for="g in flatten(groups)" :key="g.id" :value="g.id">
-                {{ g.name }}
+              <option
+                v-for="{ group, depth } in flattenGroups(groups)"
+                :key="group.id"
+                :value="group.id"
+              >
+                {{ GROUP_INDENT.repeat(depth) }}{{ group.name }}
               </option>
             </select>
           </div>

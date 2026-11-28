@@ -135,3 +135,10 @@ export function dirChainOf(relPath: string): string[] {
   }
   return chain;
 }
+
+/** The group an asset belongs to: the pool directory its path sits in. A
+ *  group is a directory and nothing else, so this is where the answer
+ *  lives. Null for a file at the root of the pool (shown as ungrouped). */
+export function groupOfAsset(relPath: string): string | null {
+  return dirChainOf(relPath)[0] || null;
+}

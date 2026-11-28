@@ -8,6 +8,7 @@ import {
   createGroup,
   fetchGroups,
   flattenGroups,
+  GROUP_INDENT,
   uploadToGroup,
   type GroupNode,
 } from "@/api/library";
@@ -23,10 +24,6 @@ const error = ref("");
 const duplicate = ref<{ fileName: string } | null>(null);
 const newGroupName = ref("");
 const showNewGroup = ref(false);
-
-// Nested groups sit four no-break spaces in per level: a dropdown
-// option cannot be indented with styles, and ordinary spaces collapse.
-const INDENT = "\u00A0\u00A0\u00A0\u00A0";
 
 async function loadGroups(): Promise<void> {
   try {
@@ -119,7 +116,9 @@ async function addGroup(): Promise<void> {
             :key="group.id"
             :value="group.id"
           >
-            {{ INDENT.repeat(depth) }}{{ group.name }}（{{ group.fileCount }}）
+            {{ GROUP_INDENT.repeat(depth) }}{{ group.name }}（{{
+              group.fileCount
+            }}）
           </option>
         </select>
       </div>

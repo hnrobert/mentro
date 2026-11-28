@@ -50,6 +50,12 @@ export function flattenGroups(nodes: GroupNode[], depth = 0): GroupRow[] {
   ]);
 }
 
+/** How much further in a nested group sits in a dropdown, per level.
+ *  Repeated once per `GroupRow.depth` in front of the name: an `<option>`
+ *  cannot be indented with styles, and ordinary spaces collapse —
+ *  no-break spaces do not. */
+export const GROUP_INDENT = "\u00A0\u00A0\u00A0\u00A0";
+
 export function createGroup(
   name: string,
   parentId: string,

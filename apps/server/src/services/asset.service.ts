@@ -8,7 +8,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { ContentUnit } from "../db/entities";
 import { findAssetById } from "../repositories/asset.repository";
-import { poolAbs } from "../storage/pool-paths";
+import { groupOfAsset, poolAbs } from "../storage/pool-paths";
 import {
   findUnitById,
   findUnitsOfAsset,
@@ -27,19 +27,27 @@ function dataDir(): string {
   return process.env.MENTRO_DATA ?? "./data";
 }
 
+/** An asset as its page sees it: the record, and the group it is in. */
+export type AssetDetail = Awaited<ReturnType<typeof findAssetById>> & {
+  /** The pool directory the file sits in; null at the root (ungrouped). */
+  groupId: string | null;
+};
+
 export async function assetDetail(
   user: AuthUser,
   assetId: string,
-): Promise<{
-  asset: Awaited<ReturnType<typeof findAssetById>>;
-  units: ContentUnit[];
-}> {
+): Promise<{ asset: AssetDetail; units: ContentUnit[] }> {
   const asset = await findAssetById(assetId);
   if (!asset) throw new ServiceError(404, "not found");
   if (!(await canRead(user, asset.id))) {
     throw new ServiceError(403, "forbidden");
   }
-  return { asset, units: await findUnitsOfAsset(asset.id) };
+  // The group is read off the path: a group is a directory, and assets
+  // carry no group of their own.
+  return {
+    asset: { ...asset, groupId: groupOfAsset(asset.path) },
+    units: await findUnitsOfAsset(asset.id),
+  };
 }
 
 /** Resolve the raw file stream + serving headers. */
