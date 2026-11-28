@@ -18,10 +18,19 @@ export interface Config {
   workerBin: string;
   /** Access token TTL in seconds (default 1h). */
   accessTtlSec: number;
-  /** Refresh token TTL in seconds (default 30d). */
+  /** Refresh token TTL in seconds: how long a sign-in survives unused
+   *  before it expires (default 90 days). */
   refreshTtlSec: number;
   /** Per-file upload cap in bytes (default 1 GiB). */
   maxUploadBytes: number;
+}
+
+/** A positive number from the environment, else `fallback`. */
+function envNumber(name: string, fallback: number): number {
+  const raw = Number(process.env[name]);
+  return process.env[name] !== undefined && Number.isFinite(raw) && raw > 0
+    ? raw
+    : fallback;
 }
 
 export function loadConfig(): Config {
@@ -34,9 +43,11 @@ export function loadConfig(): Config {
       process.env.MENTRO_WORKER_BIN ??
         path.join(REPO_ROOT, "bin/mentro-worker"),
     ),
-    accessTtlSec: 60 * 60,
-    refreshTtlSec: 30 * 24 * 60 * 60,
-    maxUploadBytes: Number(process.env.MENTRO_MAX_UPLOAD ?? 1024 * 1024 * 1024),
+    accessTtlSec: Math.round(envNumber("MENTRO_ACCESS_TTL_MIN", 60) * 60),
+    refreshTtlSec: Math.round(
+      envNumber("MENTRO_REFRESH_TTL_DAYS", 90) * 24 * 60 * 60,
+    ),
+    maxUploadBytes: envNumber("MENTRO_MAX_UPLOAD", 1024 * 1024 * 1024),
   };
 
   for (const dir of [

@@ -7,8 +7,10 @@
  * TS loader chokes on legacy decorators under Node 24):
  *   1. bring the target DB up to date (same path as server boot),
  *   2. diff the entity metadata against it via SchemaBuilder.log(),
- *   3. write src/db/migrations/<timestamp>-<Name>.ts with up()/down() SQL,
- *   4. remind you to register the class in src/db/migrations/index.ts.
+ *   3. prove the pair on the target: up, down, up again, in a transaction
+ *      that is rolled back (nothing is written if any step fails),
+ *   4. write src/db/migrations/<timestamp>-<Name>.ts with up()/down() SQL,
+ *   5. remind you to register the class in src/db/migrations/index.ts.
  *
  * Exit code 1 when there is nothing to generate (useful in CI).
  */
@@ -74,6 +76,36 @@ try {
       .map((q) => `  ${JSON.stringify(q.query.replace(/\s+/g, " ").trim())},`)
       .join("\n");
 
+  // TypeORM files each down query beside the up step it undoes, and runs
+  // them backwards when it reverts (BaseQueryRunner.executeMemoryDownSql) —
+  // so down() takes them in that order. Front to back, a rebuilt table
+  // would be asked for its old indexes while they are still there.
+  const downQueriesReversed = [...downQueries].reverse();
+
+  // The down half is only right if it really undoes the up half.
+  const queryRunner = AppDataSource.createQueryRunner();
+  await queryRunner.startTransaction();
+  try {
+    for (const [round, queries] of [
+      ["up", upQueries],
+      ["down", downQueriesReversed],
+      ["up again", upQueries],
+    ] as const) {
+      for (const { query, parameters } of queries) {
+        try {
+          await queryRunner.query(query, parameters);
+        } catch (error) {
+          throw new Error(
+            `[migration:generate] ${round} failed on ${db}: ${query}\n${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      }
+    }
+  } finally {
+    await queryRunner.rollbackTransaction();
+    await queryRunner.release();
+  }
+
   const content = `import type { MigrationInterface, QueryRunner } from "typeorm";
 
 /**
@@ -98,7 +130,7 @@ ${render(upQueries)}
 ]
 
 const DOWN: string[] = [
-${render(downQueries)}
+${render(downQueriesReversed)}
 ]
 `;
   // Emit prettier-clean source: the raw template drifts from the
@@ -107,6 +139,9 @@ ${render(downQueries)}
   writeFileSync(file, await format(content, { parser: "typescript" }));
   console.log(
     `[migration:generate] wrote ${file} (${upQueries.length} up / ${downQueries.length} down)`,
+  );
+  console.log(
+    `[migration:generate] up → down → up ran on ${db} (rolled back; the file is untouched)`,
   );
   console.log(
     "[migration:generate] NEXT: register the class in src/db/migrations/index.ts",

@@ -4,7 +4,7 @@
 
 import { onBeforeUnmount, ref, watch } from "vue";
 import Button from "@/components/ui/Button.vue";
-import { loadAuth } from "@/api/client";
+import { authedFetch } from "@/api/client";
 
 // pdfjs-dist worker must come from the same version; ship it via Vite.
 import * as pdfjs from "pdfjs-dist";
@@ -30,12 +30,7 @@ let renderTask: { cancel(): void } | null = null;
 
 async function load(): Promise<void> {
   status.value = "Loading…";
-  const auth = loadAuth();
-  const res = await fetch(`/api/assets/${props.assetId}/file`, {
-    headers: auth?.accessToken
-      ? { authorization: `Bearer ${auth.accessToken}` }
-      : undefined,
-  });
+  const res = await authedFetch(`/api/assets/${props.assetId}/file`);
   if (!res.ok) {
     status.value = `Failed to load (HTTP ${res.status})`;
     return;

@@ -10,6 +10,7 @@ import { ModelRegistry1794935578174 } from "./1794935578174-ModelRegistry";
 import { DirGroups1795009964258 } from "./1795009964258-DirGroups";
 import { EmailVerification1795024643970 } from "./1795024643970-EmailVerification";
 import { AccountPreferences1795585841543 } from "./1795585841543-AccountPreferences";
+import { SessionLineage1795716883368 } from "./1795716883368-SessionLineage";
 import { Init1766000000000 } from "./1766000000000-Init";
 
 // The DataSource option is cast at the consumption site (see data-source):
@@ -29,4 +30,5 @@ export const migrations = [
   DirGroups1795009964258,
   EmailVerification1795024643970,
   AccountPreferences1795585841543,
+  SessionLineage1795716883368,
 ];

@@ -14,6 +14,10 @@ services:
       - MENTRO_DATA=/app/data
       - MENTRO_SOURCES=/sources
       - MENTRO_POOL_DIR=/sources
+      # Sign-in lifetimes (optional): access token in minutes, how
+      # many days a sign-in survives unused. Empty -> built-in defaults.
+      - MENTRO_ACCESS_TTL_MIN=${MENTRO_ACCESS_TTL_MIN:-}
+      - MENTRO_REFRESH_TTL_DAYS=${MENTRO_REFRESH_TTL_DAYS:-}
       # Sidecars run as sibling services: point the worker straight at
       # them. AI assistant (search-page card) uses any OpenAI-compatible
       # endpoint; unset -> the toggle reports "not configured" (501).

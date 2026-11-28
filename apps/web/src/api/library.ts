@@ -1,6 +1,6 @@
 /** Library API: group tree, file list, upload with group targeting. */
 
-import { api, loadAuth, ApiError } from "./client";
+import { api, authedFetch, ApiError } from "./client";
 
 export interface GroupNode {
   id: string;
@@ -142,7 +142,6 @@ export async function uploadToGroup(
   dir: string,
   overwrite = false,
 ): Promise<UploadResult> {
-  const auth = loadAuth();
   const form = new FormData();
   // Pair by append order; the server restores each file's own
   // modification time from this metadata (browsers do not expose
@@ -157,13 +156,7 @@ export async function uploadToGroup(
   if (overwrite) form.append("overwrite", "true");
   form.append("meta", JSON.stringify(meta));
   for (const f of files) form.append("files", f, f.name);
-  const res = await fetch("/api/upload", {
-    method: "POST",
-    headers: auth?.accessToken
-      ? { authorization: `Bearer ${auth.accessToken}` }
-      : undefined,
-    body: form,
-  });
+  const res = await authedFetch("/api/upload", { method: "POST", body: form });
   const body = await res.json();
   if (!res.ok) {
     if (res.status === 409 && body?.error === "duplicate") {
