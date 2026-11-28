@@ -7,6 +7,7 @@ import { assistantStream, api, type AssistantSource } from "@/api/client";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { toast } from "vue-sonner";
 import { fetchGroups, type GroupNode } from "@/api/library";
+import { rememberAssetName } from "@/composables/useBreadcrumbs";
 import {
   BookOpen,
   ChevronDown,
@@ -300,6 +301,7 @@ const kindCounts = computed(() => {
 
 /** Navigate to the library detail view at the hit's page. */
 function openHit(hit: SuggestHit | ServerHit): void {
+  rememberAssetName(hit.assetId, hit.fileName);
   void router.push({
     name: "asset-detail",
     params: { id: hit.assetId },
@@ -477,6 +479,7 @@ function citeParts(line: string): Array<{
 function openSourceByIndex(i: number): void {
   const s = aiSources.value.find((x) => x.i === i);
   if (!s) return;
+  rememberAssetName(s.assetId, s.fileName);
   void router.push({
     name: "asset-detail",
     params: { id: s.assetId },

@@ -370,7 +370,14 @@ onUnmounted(() => {
                       :size="14"
                       class="mr-1 shrink-0"
                     />
-                    {{ c.label }}
+                    <!-- A page that has not named itself yet (an asset
+                         opened cold, before its request returns) -->
+                    <span
+                      v-if="c.pending"
+                      class="inline-block h-3.5 w-40 animate-pulse rounded bg-muted"
+                      aria-hidden="true"
+                    />
+                    <template v-else>{{ c.label }}</template>
                   </BreadcrumbPage>
                 </BreadcrumbItem>
               </template>

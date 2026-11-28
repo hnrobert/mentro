@@ -34,6 +34,7 @@ import {
   type GroupNode,
   type LibraryAsset,
 } from "@/api/library";
+import { fileNameOf, rememberAssetName } from "@/composables/useBreadcrumbs";
 
 const emit = defineEmits<{ "library-changed": [] }>();
 const router = useRouter();
@@ -235,6 +236,8 @@ async function removeAsset(a: LibraryAsset): Promise<void> {
 }
 
 function openDetail(a: LibraryAsset): void {
+  // The row shows the name: the breadcrumb can show it at once too.
+  rememberAssetName(a.id, fileNameOf(a.path));
   router.push({ name: "asset-detail", params: { id: a.id } });
 }
 

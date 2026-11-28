@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  onUnmounted,
+  ref,
+  useTemplateRef,
+  watch,
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import Button from "@/components/ui/Button.vue";
 import { api, apiBlob } from "@/api/client";
@@ -15,7 +23,12 @@ import PermissionDialog from "@/components/PermissionDialog.vue";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useCartStore } from "@/stores/cart";
-import { clearPageLabel, setPageLabel } from "@/composables/useBreadcrumbs";
+import {
+  clearPageLabel,
+  fileNameOf,
+  rememberAssetName,
+  setPageLabel,
+} from "@/composables/useBreadcrumbs";
 
 const route = useRoute();
 const router = useRouter();
@@ -115,32 +128,39 @@ const showPdf = ref(false);
 
 async function load(): Promise<void> {
   loading.value = true;
+  /** The page a deep link names, when there is one. */
+  let target: DetailUnit | undefined;
   try {
     const res = await api<{ asset: DetailAsset; units: DetailUnit[] }>(
       `/api/assets/${route.params.id}`,
     );
     asset.value = res.asset;
     units.value = res.units;
-    // Breadcrumb label for the shell's trail (file name).
-    setPageLabel(
-      "asset-detail",
-      res.asset.path.split("/").pop() ?? res.asset.id,
-    );
-    // Deep link (?page=N from search): open at that page and scroll it
-    // into view; otherwise show the first page. No history push — the
-    // deep link itself IS the first entry.
+    // The file name, as the server knows it now: the breadcrumb label
+    // for the shell's trail, and the name the asset is remembered by
+    // when it is opened again.
+    const fileName = fileNameOf(res.asset.path) || res.asset.id;
+    setPageLabel("asset-detail", fileName);
+    rememberAssetName(res.asset.id, fileName);
+    // Deep link (?page=N from search): land on that page — scrolled into
+    // view and expanded; otherwise show the first page. No history push —
+    // the deep link itself IS the first entry.
     const page = Number(route.query.page);
-    const target =
+    target =
       Number.isInteger(page) && page >= 1
         ? units.value.find((u) => u.ordinal === page)
         : undefined;
-    setActive(target ?? units.value[0], { updateRoute: false });
-    if (target) await revealUnit(target);
+    // A file of a kind that is not extracted has no units at all.
+    const first = target ?? units.value[0];
+    if (first) setActive(first, { updateRoute: false });
   } catch (err) {
     error.value = String(err);
   } finally {
     loading.value = false;
   }
+  // The list is not in the page while it loads, so only now can the
+  // linked page be scrolled to and opened.
+  if (target) await revealUnit(target);
 }
 
 async function loadGroups(): Promise<void> {
@@ -180,6 +200,7 @@ const RENDERABLE = new Set(["pdf", "presentation", "document"]);
 const renderable = computed(() => RENDERABLE.has(asset.value?.kind ?? ""));
 
 const active = ref<DetailUnit | null>(null);
+const previewPane = useTemplateRef<HTMLElement>("previewPane");
 const previews = ref(new Map<string, string>()); // unitId -> object URL
 const loadingIds = ref(new Set<string>());
 const failedIds = ref(new Set<string>());
@@ -210,21 +231,48 @@ function rowClick(u: DetailUnit, ev: MouseEvent): void {
   setActive(u);
 }
 
+/** The bottom of the area a unit can be scrolled into and still be seen:
+ *  the scroller's own, unless the preview pane lies over the list. Below
+ *  xl the pane spans the full width and sticks to the bottom edge; at xl
+ *  it is a side pane that leaves the list alone. */
+function listBottom(scroller: Element, unit: HTMLElement): number {
+  const bottom = scroller.getBoundingClientRect().bottom;
+  const pane = previewPane.value;
+  if (!pane) return bottom;
+  const p = pane.getBoundingClientRect();
+  const r = unit.getBoundingClientRect();
+  return p.left < r.right && p.right > r.left
+    ? Math.min(bottom, p.top)
+    : bottom;
+}
+
 /** Open + scroll a unit into view (deep link / back navigation) and
  *  flash it so the landing spot is obvious. Double-RAF waits for the
- *  list to lay out before scrolling. */
+ *  list to lay out before scrolling. The page lands centred in the area
+ *  the list has to itself; taller than that, its top goes to the area's
+ *  top, so the heading and the start of the text are what is seen. */
 async function revealUnit(u: DetailUnit): Promise<void> {
   await nextTick();
   await new Promise((r) =>
     requestAnimationFrame(() => requestAnimationFrame(r)),
   );
   const el = document.getElementById(`unit-${u.id}`);
-  if (el) {
-    el.setAttribute("open", "");
+  if (!el) return;
+  el.setAttribute("open", "");
+  el.classList.add("unit-landed");
+  setTimeout(() => el.classList.remove("unit-landed"), 2000);
+  const scroller = el.closest("[data-scroller]");
+  if (!scroller) {
     el.scrollIntoView({ block: "center", behavior: "smooth" });
-    el.classList.add("unit-landed");
-    setTimeout(() => el.classList.remove("unit-landed"), 2000);
+    return;
   }
+  const box = scroller.getBoundingClientRect();
+  const room = listBottom(scroller, el) - box.top;
+  const wanted = box.top + Math.max(0, (room - el.offsetHeight) / 2);
+  scroller.scrollTo({
+    top: scroller.scrollTop + el.getBoundingClientRect().top - wanted,
+    behavior: "smooth",
+  });
 }
 
 // Back/forward between page routes re-targets the view.
@@ -607,6 +655,7 @@ onMounted(() => {
          1.5rem top/bottom padding. -->
     <aside
       v-if="renderable"
+      ref="previewPane"
       class="order-last sticky bottom-0 flex h-[42vh] w-full flex-col overflow-hidden rounded-lg border bg-background shadow-lg xl:sticky xl:bottom-auto xl:top-6 xl:h-[calc(100vh-var(--app-header)-var(--app-footer)-3rem)] xl:shrink-0 xl:shadow-none"
       :class="{ 'xl:hidden': previewCollapsed }"
       :style="isXl ? { width: `${previewWidth}px` } : undefined"
