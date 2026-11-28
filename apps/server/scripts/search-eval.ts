@@ -8,8 +8,12 @@
  *   MENTRO_DB=/tmp/mentro-eval.db npx tsx scripts/search-eval.ts
  */
 import { gzipSync } from "node:zlib";
-import { initDataSource, closeDataSource } from "../src/db/data-source";
-import { buildFullBundle } from "../src/indexbundle";
+import {
+  AppDataSource,
+  initDataSource,
+  closeDataSource,
+} from "../src/db/data-source";
+import { buildFullBundle } from "../src/search/bundle";
 
 async function main(): Promise<void> {
   await initDataSource();
@@ -29,14 +33,14 @@ async function main(): Promise<void> {
   }
 
   const units = (
-    (await import("../src/db/data-source")).AppDataSource.query(
+    (await AppDataSource.query(
       "SELECT COUNT(*) AS n FROM content_units",
-    ) as Promise<Array<{ n: number }>>
+    )) as Array<{ n: number }>
   )[0];
   const unitsM6 = (
-    (await import("../src/db/data-source")).AppDataSource.query(
+    (await AppDataSource.query(
       "SELECT COUNT(*) AS n FROM unit_embeddings",
-    ) as Promise<Array<{ n: number }>>
+    )) as Array<{ n: number }>
   )[0];
 
   console.log(

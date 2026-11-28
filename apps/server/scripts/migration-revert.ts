@@ -5,6 +5,12 @@
  *
  * Destructive by definition — back up the database first.
  */
+
+// A module, so this file and migration-run may declare the same names;
+// and one that loads the data source only further down, after MENTRO_DB
+// is set — a static import would be evaluated first.
+export {};
+
 function resolveDb(): string {
   const arg = process.argv.find((a) => a.startsWith("--db="));
   if (arg) return arg.slice(5);
