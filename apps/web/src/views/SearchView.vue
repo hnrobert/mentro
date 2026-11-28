@@ -791,7 +791,10 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
         </div>
       </div>
 
-      <!-- Advanced panel: file-time filter + sort -->
+      <!-- Advanced panel: file-time filter + sort. The date inputs are
+           flex containers centred on their line: WebKit (Safari) stands
+           the date on the top of a box taller than its text otherwise;
+           engines that centre anyway are left as they are. -->
       <div
         v-if="advancedOpen"
         class="mt-2 w-full rounded-lg border bg-muted/20 p-3"
@@ -802,7 +805,7 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
             <input
               v-model="mtimeFrom"
               type="date"
-              class="mt-1 block h-8 rounded-md border border-input bg-background px-2 text-sm"
+              class="mt-1 flex h-8 items-center rounded-md border border-input bg-background px-2 text-sm"
             />
           </label>
           <label class="text-muted-foreground">
@@ -810,7 +813,7 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
             <input
               v-model="mtimeTo"
               type="date"
-              class="mt-1 block h-8 rounded-md border border-input bg-background px-2 text-sm"
+              class="mt-1 flex h-8 items-center rounded-md border border-input bg-background px-2 text-sm"
             />
           </label>
           <label class="text-muted-foreground">
