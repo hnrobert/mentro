@@ -30,12 +30,16 @@ const error = ref("");
 const busy = ref(false);
 const mailEnabled = ref(false);
 const requireApproval = ref(false);
+// Closed until the server says otherwise: an instance with registration
+// off must not show the entry, not even for a moment.
+const registrationOpen = ref(false);
 
 onMounted(async () => {
   try {
     const s = await mailStatus();
     mailEnabled.value = s.mailEnabled;
     requireApproval.value = s.requireApproval;
+    registrationOpen.value = s.registrationOpen;
   } catch {
     /* status is best-effort */
   }
@@ -113,9 +117,11 @@ async function submit() {
           Self-hosted knowledge base
         </p>
 
-        <!-- Login / Register tabs (hidden during verify/pending) -->
+        <!-- Sign In / Register tabs: only while registration is open (and
+             not during verify/pending). With registration closed the page
+             is the sign-in form and nothing else. -->
         <div
-          v-if="mode === 'login' || mode === 'register'"
+          v-if="registrationOpen && (mode === 'login' || mode === 'register')"
           class="mb-4 flex rounded-md border p-0.5 text-sm"
         >
           <button
@@ -305,7 +311,7 @@ async function submit() {
         </div>
 
         <p
-          v-if="mode === 'login' || mode === 'register'"
+          v-if="registrationOpen && (mode === 'login' || mode === 'register')"
           class="mt-4 text-xs text-muted-foreground"
         >
           The first registered user becomes the super admin; registration is

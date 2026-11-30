@@ -10,6 +10,7 @@ import {
   me,
   refresh,
   register,
+  registrationOpen,
   verifyEmail,
   type AuthDeps,
 } from "../services/auth.service";
@@ -37,12 +38,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthDeps) {
       verifyEmail(deps, request.body?.username ?? "", request.body?.code ?? ""),
   );
 
-  // Public: is email verification available (mail webhook configured)?
+  // Public: what the sign-in page shows before anyone is signed in —
+  // whether it offers registration at all, and what registering goes
+  // through (mail verification, admin approval).
   app.get("/api/auth/mail-status", async () => {
     const { mailConfigured } = await import("../services/mail.service");
     const { getSettings } = await import("../services/settings.service");
     const s = await getSettings();
     return {
+      registrationOpen: await registrationOpen(),
       mailEnabled: await mailConfigured(),
       requireApproval: s.requireApproval,
     };

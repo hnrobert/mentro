@@ -79,6 +79,14 @@ export interface RegisterResult {
   status: "created" | "verify" | "pending";
 }
 
+/** Whether a new account may be registered: unconditionally while there
+ *  is no user at all (someone has to become the first admin), after that
+ *  only while the admin keeps registration open. The sign-in page asks
+ *  this to know whether to offer registration at all. */
+export async function registrationOpen(): Promise<boolean> {
+  return (await countUsers()) === 0 || (await getSettings()).allowRegistration;
+}
+
 export async function register(
   deps: AuthDeps,
   username: string | undefined,
@@ -112,11 +120,8 @@ export async function register(
   }
 
   const isFirst = (await countUsers()) === 0;
-  if (!isFirst) {
-    const settings = await getSettings();
-    if (!settings.allowRegistration) {
-      throw new ServiceError(403, "registration disabled");
-    }
+  if (!(await registrationOpen())) {
+    throw new ServiceError(403, "registration disabled");
   }
   if (email && (await findUserByEmail(email))) {
     throw new ServiceError(409, "email already registered");

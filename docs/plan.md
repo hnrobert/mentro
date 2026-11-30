@@ -331,6 +331,7 @@ Authentication: except for `/api/auth/*`, health checks, and static assets, ever
 | --------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | POST      | `/api/auth/register`                  | Register: username `/^[A-Za-z0-9_-]{3,32}$/`, password ≥ 8 chars; open while there are 0 users, and that user becomes super_admin |
 | POST      | `/api/auth/login`                     | Login → access + refresh token pair; rate-limited against brute force                                                             |
+| GET       | `/api/auth/mail-status`               | Public, for the sign-in page: is registration open (no users yet, or left open), mail verification, approval                      |
 | POST      | `/api/auth/refresh`                   | Refresh: the token is exchanged for a new pair (see Sessions below)                                                               |
 | POST      | `/api/auth/logout`                    | Sign out: revoke the login chain of this refresh token                                                                            |
 | GET       | `/api/auth/me`                        | Current user info, incl. preferences and email                                                                                    |

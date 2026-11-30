@@ -316,7 +316,10 @@ export async function verifyEmail(
   return body;
 }
 
+/** Public: what the sign-in page shows. `registrationOpen` is false
+ *  once the admin closed registration (but true while there is no user). */
 export async function mailStatus(): Promise<{
+  registrationOpen: boolean;
   mailEnabled: boolean;
   requireApproval: boolean;
 }> {
