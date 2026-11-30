@@ -134,7 +134,14 @@ export default {
         title: "Registration",
         description: "Who may register, approval, and email verification.",
         keywords:
-          "sign up allow approval policy mail webhook email verification 注册 审批 邮件 邮箱 验证",
+          "sign up allow approval policy mail email verification 注册 审批 邮件 邮箱 验证",
+      },
+      email: {
+        title: "Email",
+        description:
+          "How Mentro sends mail: an SMTP server or a webhook relay.",
+        keywords:
+          "outgoing mail smtp tls ssl starttls port server webhook relay bearer sender display message-id 发信 邮件 中继 端口 证书 发件人",
       },
       translation: {
         title: "Translation",

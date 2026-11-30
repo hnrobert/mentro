@@ -1,4 +1,5 @@
 import { findSettings, upsertSetting } from "../repositories/misc.repository";
+import { ServiceError } from "../lib/errors";
 
 /** App-wide settings persisted in the settings table. Complex values
  *  are JSON-encoded; credential values are masked on read (see
@@ -9,14 +10,33 @@ export interface GlossaryEntry {
   dst: string;
 }
 
+/** How outgoing mail leaves the server: straight to an SMTP server, or
+ *  as a POST to a webhook relay. */
+export type MailProvider = "smtp" | "post";
+
 export interface Settings {
   allowRegistration: boolean;
   /** When true, new registrations require admin approval after email verification. */
   requireApproval: boolean;
-  /** email-poster webhook URL (empty = email disabled, verification skipped). */
+  mailProvider: MailProvider;
+  /** Webhook relay: the URL, its JSON's field-map preset, and an optional bearer token. */
   mailWebhookUrl: string;
-  mailFromAddress: string;
   mailPreset: string;
+  mailPostToken: string;
+  /** SMTP server: host, port, TLS from the first byte (usually 465), the
+   *  STARTTLS upgrade (usually 587/25), and whether to log in with the
+   *  from-address and mailSmtpPassword. */
+  mailSmtpServer: string;
+  mailSmtpPort: number;
+  mailSmtpSsl: boolean;
+  mailSmtpTls: boolean;
+  mailSmtpAuth: boolean;
+  mailSmtpPassword: string;
+  /** Sender: the address (and the SMTP login), a display name for the
+   *  From header, and the domain of the Message-ID. */
+  mailFromAddress: string;
+  mailFromDisplay: string;
+  mailSenderDomain: string;
   /** Extra translation targets beyond the always-on zh<->en pair
    *  (subset of EXTRA_LANGS). */
   translateEnabledLangs: string[];
@@ -46,14 +66,26 @@ const MASKED_KEYS = [
   "translateBaiduKey",
   "translateGoogleKey",
   "translateLibreKey",
+  "mailSmtpPassword",
+  "mailPostToken",
 ] as const;
 
 const DEFAULTS: Settings = {
   allowRegistration: true,
   requireApproval: false,
+  mailProvider: "smtp",
   mailWebhookUrl: "",
-  mailFromAddress: "",
   mailPreset: "generic",
+  mailPostToken: "",
+  mailSmtpServer: "",
+  mailSmtpPort: 587,
+  mailSmtpSsl: false,
+  mailSmtpTls: true,
+  mailSmtpAuth: true,
+  mailSmtpPassword: "",
+  mailFromAddress: "",
+  mailFromDisplay: "",
+  mailSenderDomain: "",
   translateEnabledLangs: [],
   translateBackendOrder: ["llm", "deepl", "baidu", "google", "libre"],
   translateRatePerMin: 30,
@@ -98,11 +130,43 @@ export async function getSettings(): Promise<Settings> {
       case "mailWebhookUrl":
         out.mailWebhookUrl = row.value;
         break;
+      case "mailPreset":
+        out.mailPreset = row.value;
+        break;
+      case "mailPostToken":
+        out.mailPostToken = row.value;
+        break;
+      case "mailSmtpServer":
+        out.mailSmtpServer = row.value;
+        break;
+      case "mailSmtpPort": {
+        const port = Number(row.value);
+        out.mailSmtpPort =
+          Number.isInteger(port) && port >= 1 && port <= 65535
+            ? port
+            : DEFAULTS.mailSmtpPort;
+        break;
+      }
+      case "mailSmtpSsl":
+        out.mailSmtpSsl = row.value === "true";
+        break;
+      case "mailSmtpTls":
+        out.mailSmtpTls = row.value === "true";
+        break;
+      case "mailSmtpAuth":
+        out.mailSmtpAuth = row.value === "true";
+        break;
+      case "mailSmtpPassword":
+        out.mailSmtpPassword = row.value;
+        break;
       case "mailFromAddress":
         out.mailFromAddress = row.value;
         break;
-      case "mailPreset":
-        out.mailPreset = row.value;
+      case "mailFromDisplay":
+        out.mailFromDisplay = row.value;
+        break;
+      case "mailSenderDomain":
+        out.mailSenderDomain = row.value;
         break;
       case "translateEnabledLangs":
         out.translateEnabledLangs = decodeValue(row.value, []);
@@ -132,7 +196,21 @@ export async function getSettings(): Promise<Settings> {
         break;
     }
   }
+  const stored = rows.find((row) => row.key === "mailProvider")?.value;
+  out.mailProvider = mailProviderOf(stored, out.mailWebhookUrl);
   return out;
+}
+
+/** The provider in force, given what (if anything) was stored. Before
+ *  there was a provider there was only the webhook, so an instance that
+ *  has a webhook and no stored provider keeps using it; a fresh one
+ *  starts with SMTP. */
+export function mailProviderOf(
+  stored: string | undefined,
+  webhookUrl: string,
+): MailProvider {
+  if (stored === "smtp" || stored === "post") return stored;
+  return webhookUrl.trim() ? "post" : DEFAULTS.mailProvider;
 }
 
 /** Masked view for the admin API: secrets show only whether set. */
@@ -166,4 +244,31 @@ export async function updateSettings(
     await upsertSetting(key, encoded);
   }
   return getSettings();
+}
+
+/** A settings patch with its outgoing-mail fields checked: the provider
+ *  is one of the two names, and the SMTP port a whole number in range —
+ *  anything else (an emptied box included) falls back to the default. */
+export function normalizeMailPatch(
+  patch: Record<string, unknown>,
+): Partial<Settings> {
+  const out: Record<string, unknown> = { ...patch };
+  if (
+    "mailProvider" in out &&
+    out.mailProvider !== "smtp" &&
+    out.mailProvider !== "post"
+  ) {
+    throw new ServiceError(400, 'mail provider must be "smtp" or "post"');
+  }
+  if ("mailSmtpPort" in out) {
+    const raw = out.mailSmtpPort;
+    const port =
+      typeof raw === "number" || (typeof raw === "string" && raw.trim() !== "")
+        ? Number(raw)
+        : NaN;
+    out.mailSmtpPort = Number.isFinite(port)
+      ? Math.min(65535, Math.max(1, Math.trunc(port)))
+      : DEFAULTS.mailSmtpPort;
+  }
+  return out as Partial<Settings>;
 }

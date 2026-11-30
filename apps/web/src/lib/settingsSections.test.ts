@@ -36,7 +36,17 @@ describe("sectionsForRole", () => {
 
   it("gives a super admin everything, in display order", () => {
     expect(ids("super_admin")).toEqual(SETTINGS_SECTIONS.map((s) => s.id));
-    expect(ids("super_admin")).toHaveLength(7);
+    expect(ids("super_admin")).toHaveLength(8);
+  });
+
+  it("keeps the mail configuration to super admins, next to registration", () => {
+    expect(ids("admin")).not.toContain("email");
+    expect(ids("super_admin").slice(-4)).toEqual([
+      "registration",
+      "email",
+      "translation",
+      "models",
+    ]);
   });
 
   it("never shows an administration section to an unknown role", () => {
@@ -79,6 +89,18 @@ describe("sectionMatches", () => {
     expect(sectionMatches(byId("translation"), "deepl", text)).toBe(true);
     expect(sectionMatches(byId("models"), "api key", text)).toBe(true);
     expect(sectionMatches(byId("users"), "approve", text)).toBe(true);
+  });
+
+  it("the mail terms find the email section, and only it", () => {
+    for (const term of ["smtp", "webhook", "tls", "bearer", "发信"]) {
+      const hits = SETTINGS_SECTIONS.filter((s) =>
+        sectionMatches(s, term, text),
+      );
+      expect(
+        hits.map((s) => s.id),
+        term,
+      ).toEqual(["email"]);
+    }
   });
 
   it("a Chinese query finds a section in either interface language", () => {

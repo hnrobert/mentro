@@ -128,7 +128,13 @@ export default {
         title: "注册",
         description: "注册开关、审批与邮箱验证。",
         keywords:
-          "sign up allow approval policy mail webhook email verification 注册 审批 邮件 邮箱 验证",
+          "sign up allow approval policy mail email verification 注册 审批 邮件 邮箱 验证",
+      },
+      email: {
+        title: "邮件",
+        description: "Mentro 如何发信：SMTP 服务器或 webhook 中继。",
+        keywords:
+          "outgoing mail smtp tls ssl starttls port server webhook relay bearer sender display message-id 发信 邮件 中继 端口 证书 发件人",
       },
       translation: {
         title: "翻译",

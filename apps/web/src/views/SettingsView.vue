@@ -24,6 +24,7 @@ import AccountSecuritySection from "@/components/settings/AccountSecuritySection
 import UserGroupsSection from "@/components/settings/UserGroupsSection.vue";
 import UsersSection from "@/components/settings/UsersSection.vue";
 import RegistrationSection from "@/components/settings/RegistrationSection.vue";
+import EmailSection from "@/components/settings/EmailSection.vue";
 import TranslationSection from "@/components/settings/TranslationSection.vue";
 import ModelsSection from "@/components/settings/ModelsSection.vue";
 import { useAuthStore } from "@/stores/auth";
@@ -49,6 +50,7 @@ const SECTION_COMPONENTS: Record<SettingsSectionId, Component> = {
   "user-groups": UserGroupsSection,
   users: UsersSection,
   registration: RegistrationSection,
+  email: EmailSection,
   translation: TranslationSection,
   models: ModelsSection,
 };

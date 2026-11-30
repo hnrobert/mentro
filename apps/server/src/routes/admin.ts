@@ -5,6 +5,7 @@ import type { FastifyInstance } from "fastify";
 import {
   getSettings,
   maskSettings,
+  normalizeMailPatch,
   targetLangsOf,
   updateSettings,
   type Settings,
@@ -30,6 +31,8 @@ import {
   updateUser,
   updateUserGroup,
 } from "../services/admin.service";
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function registerAdminRoutes(
   app: FastifyInstance,
@@ -89,26 +92,35 @@ export function registerAdminRoutes(
     },
   );
 
-  // Send a test email using the configured webhook.
-  app.post("/api/admin/mail-test", guarded, async (_request, reply) => {
-    const { getSettings } = await import("../services/settings.service");
-    const { sendVerificationEmail, mailConfigured } =
-      await import("../services/mail.service");
-    const s = await getSettings();
-    if (!s.mailWebhookUrl.trim() || !s.mailFromAddress.trim()) {
-      return reply
-        .code(400)
-        .send({ error: "mail not configured (webhook URL + from address)" });
-    }
-    // Send a test code to the from-address itself.
-    const code = String(Math.floor(100000 + Math.random() * 900000));
-    const ok = await sendVerificationEmail(
-      s.mailFromAddress.trim(),
-      code,
-      "admin-test",
-    );
-    return { ok, mailConfigured: await mailConfigured() };
-  });
+  // Send a test mail through the outgoing-mail configuration, to the
+  // address given — or the sender's own. A refusal comes back with the
+  // provider's reason, so the admin sees why.
+  app.post<{ Body: { to?: string } }>(
+    "/api/admin/mail-test",
+    guarded,
+    async (request, reply) => {
+      const { getSettings } = await import("../services/settings.service");
+      const { mailConfigured, sendTestMail } =
+        await import("../services/mail.service");
+      if (!(await mailConfigured())) {
+        return reply.code(400).send({ error: "mail not configured" });
+      }
+      const to =
+        String(request.body?.to ?? "").trim() ||
+        (await getSettings()).mailFromAddress.trim();
+      if (!EMAIL_RE.test(to)) {
+        return reply.code(400).send({ error: "invalid recipient email" });
+      }
+      try {
+        await sendTestMail(to);
+      } catch (err) {
+        return reply
+          .code(502)
+          .send({ error: err instanceof Error ? err.message : String(err) });
+      }
+      return { ok: true };
+    },
+  );
 
   // Approve / reject a pending registration.
   app.post<{ Params: { id: string }; Body: { approve?: boolean } }>(
@@ -130,7 +142,9 @@ export function registerAdminRoutes(
     guarded,
     async (request) => {
       const before = await getSettings();
-      const after = await updateSettings(request.body ?? {});
+      const after = await updateSettings(
+        normalizeMailPatch(request.body ?? {}),
+      );
       // Newly enabled languages start their incremental backfill right
       // away (existing languages are untouched).
       const added = after.translateEnabledLangs.filter(

@@ -7,6 +7,7 @@ import type { Component } from "vue";
 import {
   Bot,
   Languages,
+  Mail,
   Settings2,
   ShieldCheck,
   UserPlus,
@@ -20,6 +21,7 @@ export type SettingsSectionId =
   | "user-groups"
   | "users"
   | "registration"
+  | "email"
   | "translation"
   | "models";
 
@@ -57,6 +59,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDef[] = [
     minRole: "super_admin",
     icon: UserPlus,
   },
+  { id: "email", group: "admin", minRole: "super_admin", icon: Mail },
   {
     id: "translation",
     group: "admin",

@@ -298,7 +298,7 @@ All other tables follow the same style: `sources` (id, unique rootPath, addedAt,
 
 - `users`: id, unique `username` (`/^[A-Za-z0-9_-]{3,32}$/`), `password_hash` (argon2id, only the hash is stored and it never appears in logs), `role` (`'super_admin' | 'user'` — the first registrant becomes super_admin), `enabled` (default true), `created_at`, `last_login_at`
 - `user_sessions`: id, `user_id`, `refresh_hash` (only the hash of the refresh token is stored), `parent_id` (the session whose token was exchanged for this one; a sign-in starts a chain), `created_at`, `expires_at`, `revoked_at` — sessions are visible and revocable per sign-in; refresh rotates (the old token is invalidated, the new session links to it); rows expired for more than 30 days are dropped the next time that user signs in or refreshes
-- `settings`: key primary key, value — runtime switches such as `allowRegistration` (default true)
+- `settings`: key primary key, value — runtime switches such as `allowRegistration` (default true), and the outgoing-mail configuration (see Outgoing mail in 6.1)
 
 **FTS5**: `units_fts` is an external-content virtual table + sync triggers on `content_units`, which TypeORM cannot model — created with raw SQL in the Init migration (baseline style: a DDL array executed in a loop); later entity changes touching searchable columns maintain the triggers in the same migration. The server-side fallback search goes through `AppDataSource.query('... WHERE units_fts MATCH ?', [q])`.
 
@@ -358,10 +358,13 @@ Authentication: except for `/api/auth/*`, health checks, and static assets, ever
 | DELETE    | `/api/admin/users/:id`                | Delete a user (cannot delete yourself; sessions revoked as well)                                                                  |
 | GET       | `/api/admin/users/directory`          | Names and roles of every user, for the user-group member picker (content admins)                                                  |
 | GET/PATCH | `/api/admin/settings`                 | Read/set `allowRegistration` etc. (super_admin)                                                                                   |
+| POST      | `/api/admin/mail-test`                | Send a test mail through the outgoing-mail configuration, to `{ to }` or the sender (super_admin); 502 with the provider's reason |
 
 **Sessions.** A sign-in creates a session row, and every refresh exchanges the refresh token for a new session linked to the one before it, so the rows of one sign-in form a chain. A token that comes back at once after it was exchanged is honoured once more for 30 seconds — the requests of one browser race each other (several calls of a page, two tabs, a retry whose answer was lost) — and refused afterwards; later than that it is taken for a stolen token and the chain of that sign-in is revoked, other devices unaffected. Sign-out ends the chain too, so a refresh that raced it does not outlive it, and "sign out every other device" keeps the whole of this sign-in. The browser replaces the access token 30 s before it expires, shares one refresh between all its requests (between tabs as well on https), and takes only the server's own refusal — 401 from `/api/auth/refresh` — as the end of the session: a 5xx or a lost answer fails that one request and keeps the session. Lifetimes are 1 h for the access token (`MENTRO_ACCESS_TTL_MIN`) and 90 days for a sign-in, counted anew at every refresh (`MENTRO_REFRESH_TTL_DAYS`).
 
 Registration with an email address (while mail is configured) mails a 6-digit code and issues no tokens. The account cannot sign in until the code is entered (`POST /api/auth/verify`); repeating the registration with the same username and password sends a new code. Afterwards it waits for approval when `requireApproval` is on.
+
+**Outgoing mail.** Verification codes and test mails leave through one of two providers, chosen by the super admin in settings: an SMTP server (host, port, implicit TLS or STARTTLS, an optional login as the sender address, a sender domain for the Message-ID) or a POST webhook relay (URL, an optional bearer token, the preset that maps fields onto its JSON). The sender address and an optional display name apply to both. The SMTP password and the webhook token are secrets: the settings API only reports whether one is stored, and takes that marker back as "unchanged". Mail counts as configured once the chosen provider has what it needs and a sender address is set; until then the email-verification step is skipped. An instance that has a webhook and never chose a provider keeps using the webhook.
 
 ### 6.2 WebSocket Events (`/api/ws`)
 
@@ -614,12 +617,12 @@ The search module in `apps/web/src/search/` is isolated behind an interface (`en
 
 ## 10. Frontend Design
 
-| View        | Contents                                                                                                                                                                                                                            |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Login       | Login / registration (the registration entry is hidden when `allowRegistration` is off; the first-user registration page hints that they will become the administrator)                                                             |
-| Search      | Search box + filters (type/source/time), result cards (thumbnail + highlighted snippet), keyboard navigation                                                                                                                        |
-| AssetDetail | Unit list (page/slide thumbnails + text), metadata, open file / Finder reveal                                                                                                                                                       |
-| Settings    | Source management, job monitoring (pipeline snapshot rendering), external tool status (doctor results), user management (super_admin: list / rename / disable / reset password / delete / registration switch), change own password |
+| View        | Contents                                                                                                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Login       | Login / registration (the registration entry is hidden when `allowRegistration` is off; the first-user registration page hints that they will become the administrator)                                                                                                                              |
+| Search      | Search box + filters (type/source/time), result cards (thumbnail + highlighted snippet), keyboard navigation                                                                                                                                                                                         |
+| AssetDetail | Unit list (page/slide thumbnails + text), metadata, open file / Finder reveal                                                                                                                                                                                                                        |
+| Settings    | Source management, job monitoring (pipeline snapshot rendering), external tool status (doctor results), user management (super_admin: list / rename / disable / reset password / delete / registration switch), outgoing mail (super_admin: SMTP or webhook relay, send a test), change own password |
 
 Preview interactions:
 
