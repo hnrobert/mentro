@@ -114,6 +114,7 @@ const onLgChange = (): void => {
 const SIDEBAR_MIN = 160;
 const SIDEBAR_MAX = 420;
 const SIDEBAR_DEFAULT = 208; // w-52
+const SIDEBAR_RAIL = 56; // icon rail, when collapsed
 const resizingSidebar = ref(false);
 const sidebarCollapsed = ref(
   localStorage.getItem("mentro:sidebar-collapsed") === "1",
@@ -131,6 +132,14 @@ const sidebarWidth = ref(
       : SIDEBAR_DEFAULT;
   })(),
 );
+/** What the sidebar takes up: its width at lg+ (rail included), nothing
+ *  below, where it is a drawer that opens over the page. Published as
+ *  `--app-sidebar` on main, so a bar pinned to the viewport can keep
+ *  clear of it at any width (see AppSaveBar). */
+const sidebarInset = computed(() => {
+  if (!isLg.value) return 0;
+  return collapsedRail.value ? SIDEBAR_RAIL : sidebarWidth.value;
+});
 
 function startSidebarResize(ev: MouseEvent): void {
   ev.preventDefault();
@@ -211,7 +220,9 @@ onUnmounted(() => {
       class="fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 flex-col border-r bg-card shadow-xl transition-transform duration-200 lg:static lg:z-auto lg:translate-x-0 lg:shadow-none"
       :class="mobileNavOpen ? 'translate-x-0' : '-translate-x-full'"
       :style="
-        isLg ? { width: `${collapsedRail ? 56 : sidebarWidth}px` } : undefined
+        isLg
+          ? { width: `${collapsedRail ? SIDEBAR_RAIL : sidebarWidth}px` }
+          : undefined
       "
     >
       <!-- Width drag handle (lg+, expanded only): straddles the border -->
@@ -320,9 +331,11 @@ onUnmounted(() => {
     <!-- Main. The header lives inside main so views that manage their own
          height (Library, h-full) are unaffected beyond the wrapper.
          --app-header / --app-footer publish the pinned chrome's height to
-         views that size against the viewport (asset detail preview). -->
+         views that size against the viewport (asset detail preview);
+         --app-sidebar the width of the sidebar beside it. -->
     <main
       class="flex min-w-0 flex-1 flex-col overflow-hidden [--app-footer:calc(3rem_+_1vh)] [--app-header:3.5rem]"
+      :style="{ '--app-sidebar': `${sidebarInset}px` }"
     >
       <AppHeader v-if="showSidebar">
         <template #breadcrumbs>

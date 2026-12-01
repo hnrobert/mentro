@@ -16,8 +16,8 @@ import {
 import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { useEventListener } from "@vueuse/core";
-import { GuardedSave } from "vue-guarded-save";
 import Button from "@/components/ui/Button.vue";
+import AppSaveBar from "@/components/AppSaveBar.vue";
 import SettingsSearch from "@/components/settings/SettingsSearch.vue";
 import PreferencesSection from "@/components/settings/PreferencesSection.vue";
 import AccountSecuritySection from "@/components/settings/AccountSecuritySection.vue";
@@ -350,14 +350,17 @@ const barLabels = computed(() => ({
         </Button>
       </div>
 
-      <!-- Full width: the sidebar is resizable, so no fixed inset. Its
-           spacer keeps the bar from covering the last section. -->
-      <GuardedSave
+      <!-- Pinned under the content, as wide as the content area (see
+           AppSaveBar). Its spacer keeps the bar from covering the last
+           section. The row inside sits on the page's own grid: as wide
+           as the page, and past the table of contents where it shows
+           (19rem = the page's padding, the contents and the gap). -->
+      <AppSaveBar
         :dirty="dirtySettingsDrafts.length > 0"
         :on-save="saveSettingsDrafts"
         :on-discard="discardSettingsDrafts"
         :labels="barLabels"
-        :sidebar-inset="false"
+        bar-class="sm:max-w-6xl xl:pl-76"
         save-shortcut
       />
     </div>
