@@ -99,6 +99,11 @@ const suggestOpen = ref(false);
 const suggestIndex = ref(-1);
 const composing = ref(false);
 let suggestTimer: ReturnType<typeof setTimeout> | null = null;
+/** The number of the latest request. A reply that comes back after the
+ *  list was closed — Enter ran the search, Escape, a row was picked — or
+ *  after a newer request is dropped: nothing may open the list over the
+ *  results. */
+let suggestSeq = 0;
 
 type SuggestItem =
   { kind: "term"; value: string } | { kind: "hit"; value: SuggestHit };
@@ -111,10 +116,14 @@ const suggestCount = computed(() => suggestItems.value.length);
 
 function requestSuggestions(): void {
   if (suggestTimer) clearTimeout(suggestTimer);
-  suggestTimer = setTimeout(() => void fetchSuggestions(), 200);
+  const seq = ++suggestSeq;
+  suggestTimer = setTimeout(() => {
+    suggestTimer = null;
+    void fetchSuggestions(seq);
+  }, 200);
 }
 
-async function fetchSuggestions(): Promise<void> {
+async function fetchSuggestions(seq: number): Promise<void> {
   const q = query.value.trim();
   if (!q) {
     terms.value = [];
@@ -126,8 +135,8 @@ async function fetchSuggestions(): Promise<void> {
     const res = await api<{ terms: string[]; hits: SuggestHit[] }>(
       `/api/search/suggest?q=${encodeURIComponent(q)}`,
     );
-    // Stale-response guard: a newer keystroke may have arrived.
-    if (q !== query.value.trim()) return;
+    // Closed or superseded while it was on its way.
+    if (seq !== suggestSeq) return;
     terms.value = res.terms;
     suggestHits.value = res.hits;
     suggestIndex.value = -1;
@@ -137,10 +146,13 @@ async function fetchSuggestions(): Promise<void> {
   }
 }
 
-watch(query, () => {
+/** Suggestions follow typing only. A query the page sets itself — a
+ *  picked completion, a follow-up from the overview — goes straight into
+ *  a search, whose results the list must not open over. */
+function onQueryInput(): void {
   if (composing.value) return;
   requestSuggestions();
-});
+}
 
 function onCompositionStart(): void {
   composing.value = true;
@@ -150,8 +162,16 @@ function onCompositionEnd(): void {
   requestSuggestions();
 }
 
+/** Close the list, and keep it closed: whatever is still on its way — a
+ *  request already sent, or one the debounce has not sent yet — is
+ *  dropped. The next keystroke starts over. */
 function closeSuggest(): void {
   suggestOpen.value = false;
+  suggestSeq++;
+  if (suggestTimer) {
+    clearTimeout(suggestTimer);
+    suggestTimer = null;
+  }
 }
 
 function chooseSuggestion(item: (typeof suggestItems.value)[number]): void {
@@ -320,7 +340,7 @@ function clearQuery(): void {
   searched.value = false;
   terms.value = [];
   suggestHits.value = [];
-  suggestOpen.value = false;
+  closeSuggest();
 }
 
 // --- group filter (multi-select, applied server-side) ---
@@ -428,6 +448,7 @@ async function runAi(task: AiMode): Promise<void> {
 
 onUnmounted(() => {
   aiAbort?.abort();
+  if (suggestTimer) clearTimeout(suggestTimer);
 });
 
 /** Result-row 📖: deep-read this page (auto-runs — the click is intent). */
@@ -591,6 +612,7 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
             class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
             autocomplete="off"
             spellcheck="false"
+            @input="onQueryInput"
             @compositionstart="onCompositionStart"
             @compositionend="onCompositionEnd"
             @keydown="suggestKeydown"
