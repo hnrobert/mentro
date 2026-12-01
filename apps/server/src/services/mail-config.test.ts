@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fromHeader, resolveMailRoute } from "./mail-config";
+import { carriesSender, fromHeader, resolveMailRoute } from "./mail-config";
 import type { Settings } from "./settings.service";
 
 /** Every field the route is read from, at "nothing configured". */
@@ -30,7 +30,7 @@ const off: Pick<
   mailSmtpAuth: true,
   mailSmtpPassword: "",
   mailWebhookUrl: "",
-  mailPreset: "generic",
+  mailPreset: "custom_example",
   mailPostToken: "",
 };
 const withMail = (mail: Partial<typeof off>): Settings =>
@@ -48,11 +48,37 @@ describe("resolveMailRoute", () => {
     expect(resolveMailRoute(withMail({}))).toBeNull();
   });
 
-  it("needs a sender address either way", () => {
+  it("needs a sender address for SMTP, and for a webhook format that carries it", () => {
     expect(resolveMailRoute({ ...SMTP, mailFromAddress: "  " })).toBeNull();
     expect(
-      resolveMailRoute(withMail({ mailWebhookUrl: "https://relay.test/mail" })),
+      resolveMailRoute(
+        withMail({
+          mailWebhookUrl: "https://relay.test/mail",
+          mailPreset: "smtogo",
+        }),
+      ),
     ).toBeNull();
+    expect(
+      resolveMailRoute(
+        withMail({
+          mailWebhookUrl: "https://relay.test/mail",
+          mailPreset: "generic",
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("needs no sender address for a webhook format that leaves it to the relay", () => {
+    expect(
+      resolveMailRoute(withMail({ mailWebhookUrl: "https://relay.test/mail" })),
+    ).toEqual({
+      provider: "post",
+      url: "https://relay.test/mail",
+      preset: "custom_example",
+      token: "",
+      fromAddress: "",
+      fromDisplay: "",
+    });
   });
 
   it("reads an SMTP server off the settings, logging in as the sender", () => {
@@ -95,14 +121,25 @@ describe("resolveMailRoute", () => {
     ).toEqual({
       provider: "post",
       url: "https://relay.test/mail",
-      preset: "generic",
+      preset: "custom_example",
       token: "tok",
       fromAddress: "noreply@example.edu",
       fromDisplay: "",
     });
   });
 
-  it("falls back to the generic webhook format for a name it does not know", () => {
+  it("reads a webhook's format off the settings", () => {
+    const route = resolveMailRoute(
+      withMail({
+        mailWebhookUrl: "https://relay.test",
+        mailFromAddress: "a@b.co",
+        mailPreset: "smtogo",
+      }),
+    );
+    expect(route).toMatchObject({ provider: "post", preset: "smtogo" });
+  });
+
+  it("falls back to Custom Example for a format it does not know", () => {
     const route = resolveMailRoute(
       withMail({
         mailWebhookUrl: "https://relay.test",
@@ -110,7 +147,15 @@ describe("resolveMailRoute", () => {
         mailPreset: "fax",
       }),
     );
-    expect(route).toMatchObject({ preset: "generic" });
+    expect(route).toMatchObject({ preset: "custom_example" });
+  });
+});
+
+describe("carriesSender", () => {
+  it("is true of the formats with a from key, and not of Custom Example", () => {
+    expect(carriesSender("smtogo")).toBe(true);
+    expect(carriesSender("generic")).toBe(true);
+    expect(carriesSender("custom_example")).toBe(false);
   });
 });
 

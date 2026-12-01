@@ -4,12 +4,12 @@
  *  committed by the page's save bar. "Send test" goes through what is
  *  saved, as a real mail would. Super admin only. */
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import SettingsSection from "./SettingsSection.vue";
-import SettingsCard from "./SettingsCard.vue";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
-import Label from "@/components/ui/Label.vue";
+import Segmented from "@/components/ui/Segmented.vue";
 import { api } from "@/api/client";
 import { sectionKey } from "@/lib/settingsSections";
 import { toastApiError } from "@/lib/toastApiError";
@@ -42,16 +42,15 @@ interface MailForm {
   mailSenderDomain: string;
 }
 
-const PROVIDERS: ReadonlyArray<{ value: Provider; label: string }> = [
-  { value: "smtp", label: "SMTP" },
-  { value: "post", label: "POST webhook" },
-];
-
-/** The keys of the JSON a relay expects. */
+/** The JSON formats a webhook may speak, by the sending library's names.
+ *  `from` says whether the payload carries the sender — otherwise the
+ *  relay picks its own, and there is no sender to configure. The first
+ *  is what a webhook uses until another is chosen. */
 const PRESETS = [
-  { value: "generic", label: "generic (from / to / subject / html / text)" },
-  { value: "smtogo", label: "smtogo (from / to / subject / html)" },
-];
+  { value: "custom_example", from: false },
+  { value: "smtogo", from: true },
+  { value: "generic", from: true },
+] as const;
 
 /** This section's keys — and nothing else: the settings record also
  *  holds what other sections save. */
@@ -71,13 +70,24 @@ const MAIL_KEYS = [
   "mailSenderDomain",
 ] as const satisfies readonly (keyof MailForm)[];
 
+const { t } = useI18n();
 const auth = useAuthStore();
+
+/** A stored format the page does not list counts as the first one, which
+ *  is also what the server sends with. */
+function presetOf(stored: unknown): string {
+  return PRESETS.find((p) => p.value === stored)?.value ?? PRESETS[0].value;
+}
+
+function carriesSender(preset: string): boolean {
+  return PRESETS.find((p) => p.value === preset)?.from ?? false;
+}
 
 function form(s: Record<string, unknown>): MailForm {
   return {
     mailProvider: s.mailProvider === "smtp" ? "smtp" : "post",
     mailWebhookUrl: String(s.mailWebhookUrl ?? ""),
-    mailPreset: String(s.mailPreset ?? "generic"),
+    mailPreset: presetOf(s.mailPreset),
     mailPostToken: String(s.mailPostToken ?? ""),
     mailSmtpServer: String(s.mailSmtpServer ?? ""),
     mailSmtpPort: String(s.mailSmtpPort ?? 587),
@@ -103,15 +113,38 @@ const postToken = ref("");
 const testRecipient = ref(auth.user?.email ?? "");
 const testing = ref(false);
 
+// Computed, not constants: the labels have to follow a language switch
+// made while this section is on screen.
+const providerOptions = computed(() => [
+  { value: "smtp", label: t("mail.smtp") },
+  { value: "post", label: t("mail.webhook") },
+]);
+const provider = computed<string>({
+  get: () => mail.value.mailProvider,
+  set: (value) => {
+    mail.value.mailProvider = value === "smtp" ? "smtp" : "post";
+  },
+});
+
+/** The sender is part of the configuration only where it is sent. */
+const needsSender = computed(
+  () =>
+    mail.value.mailProvider === "smtp" || carriesSender(mail.value.mailPreset),
+);
+
 /** Whether mail can go out with these settings — the server's own rule. */
 function configured(s: MailForm): boolean {
-  if (!s.mailFromAddress.trim()) return false;
   if (s.mailProvider === "smtp") {
     return (
-      !!s.mailSmtpServer.trim() && (!s.mailSmtpAuth || !!s.mailSmtpPassword)
+      !!s.mailFromAddress.trim() &&
+      !!s.mailSmtpServer.trim() &&
+      (!s.mailSmtpAuth || !!s.mailSmtpPassword)
     );
   }
-  return !!s.mailWebhookUrl.trim();
+  return (
+    !!s.mailWebhookUrl.trim() &&
+    (!carriesSender(s.mailPreset) || !!s.mailFromAddress.trim())
+  );
 }
 
 const dirty = computed(
@@ -122,16 +155,17 @@ const dirty = computed(
       postToken.value !== ""),
 );
 
-/** With what is saved, as a real mail would be sent. */
-const canTest = computed(() => loaded.value && configured(saved.value));
-
-const statusLine = computed(() => {
+/** With what is saved, as a real mail would be sent — which also says
+ *  whether mail is on. */
+const on = computed(() => loaded.value && configured(saved.value));
+const stateText = computed(() => {
   if (!loaded.value) return "";
-  const s = saved.value;
-  const live = configured(s)
-    ? `Outgoing mail is on (${s.mailProvider === "smtp" ? "SMTP" : "webhook"}): verification codes are sent through it.`
-    : "Outgoing mail is off: email verification is skipped.";
-  return dirty.value ? `${live} Unsaved changes are not in effect yet.` : live;
+  if (!on.value) return t("mail.state.offHint");
+  return t(
+    saved.value.mailProvider === "smtp"
+      ? "mail.state.onSmtp"
+      : "mail.state.onWebhook",
+  );
 });
 
 async function load(): Promise<void> {
@@ -170,7 +204,7 @@ async function save(): Promise<boolean> {
         body: JSON.stringify(body),
       }),
     );
-    toast.success("Mail settings saved");
+    toast.success(t("mail.saved"));
     return true;
   } catch (err) {
     toastApiError(err);
@@ -194,7 +228,7 @@ async function sendTest(): Promise<void> {
       method: "POST",
       body: JSON.stringify({ to }),
     });
-    toast.success(`Test email sent to ${to}`);
+    toast.success(t("mail.testSent", { to }));
   } catch (err) {
     toastApiError(err);
   } finally {
@@ -213,192 +247,219 @@ onMounted(() => void load());
     :title-key="sectionKey('email', 'title')"
     :description-key="sectionKey('email', 'description')"
   >
-    <div v-if="!loaded" class="text-sm text-muted-foreground">Loading…</div>
-    <SettingsCard
-      v-else
-      title="Outgoing mail"
-      description="Site-wide. Choose SMTP (direct) or a POST webhook (a relay)."
-    >
-      <div class="space-y-4">
-        <!-- Provider -->
-        <div
-          role="group"
-          aria-label="Mail provider"
-          class="flex gap-1 rounded-md border p-1"
+    <div v-if="!loaded" class="text-sm text-muted-foreground">
+      {{ t("detail.loading") }}
+    </div>
+    <template v-else>
+      <!-- What is in effect, as saved: a plain box while mail is on, a
+           dashed one while there is nothing to send through yet -->
+      <div
+        class="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded border px-3 py-2 text-xs"
+        :class="on ? 'border-primary/30' : 'border-dashed'"
+        aria-live="polite"
+      >
+        <span
+          class="rounded-full px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide"
+          :class="
+            on ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
+          "
         >
-          <button
-            v-for="p in PROVIDERS"
-            :key="p.value"
-            type="button"
-            class="flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors"
-            :class="
-              mail.mailProvider === p.value
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:bg-accent'
-            "
-            :aria-pressed="mail.mailProvider === p.value"
-            @click="mail.mailProvider = p.value"
-          >
-            {{ p.label }}
-          </button>
-        </div>
+          {{ t(on ? "mail.state.on" : "mail.state.off") }}
+        </span>
+        <span class="text-muted-foreground">
+          {{ stateText }}
+          <template v-if="dirty">{{ t("mail.state.unsaved") }}</template>
+        </span>
+      </div>
+
+      <!-- Delivery -->
+      <div class="mb-5">
+        <h3 class="mb-2 text-sm font-semibold">{{ t("mail.delivery") }}</h3>
+        <Segmented
+          v-model="provider"
+          :options="providerOptions"
+          :aria-label="t('mail.sendThrough')"
+          class="mb-3"
+        />
 
         <!-- SMTP -->
-        <template v-if="mail.mailProvider === 'smtp'">
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="flex flex-col gap-2">
-              <Label for="mail-smtp-server">SMTP server</Label>
+        <div v-if="mail.mailProvider === 'smtp'">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <label class="text-xs text-muted-foreground">
+              {{ t("mail.smtpServer") }}
               <Input
                 id="mail-smtp-server"
                 v-model="mail.mailSmtpServer"
+                class="mt-1 h-8"
                 placeholder="smtp.example.com"
                 autocomplete="off"
               />
-            </div>
-            <div class="flex flex-col gap-2">
-              <Label for="mail-smtp-port">Port</Label>
+            </label>
+            <label class="text-xs text-muted-foreground">
+              {{ t("mail.port") }}
               <!-- Not type="number": that would hand this form a number
                    where it holds a string. The server puts the port in
                    range. -->
               <Input
                 id="mail-smtp-port"
                 v-model="mail.mailSmtpPort"
+                class="mt-1 h-8"
                 inputmode="numeric"
-                autocomplete="off"
                 placeholder="587"
+                autocomplete="off"
               />
-            </div>
+            </label>
           </div>
-          <div class="flex flex-wrap gap-x-6 gap-y-2">
-            <label class="flex items-center gap-2 text-sm">
+          <div
+            class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground"
+          >
+            <label class="flex items-center gap-1.5">
               <input
                 v-model="mail.mailSmtpSsl"
                 type="checkbox"
-                class="size-4 rounded border"
+                class="h-3.5 w-3.5"
               />
-              SSL (implicit TLS)
+              {{ t("mail.ssl") }}
             </label>
-            <label class="flex items-center gap-2 text-sm">
+            <label class="flex items-center gap-1.5">
               <input
                 v-model="mail.mailSmtpTls"
                 type="checkbox"
-                class="size-4 rounded border"
+                class="h-3.5 w-3.5"
               />
-              STARTTLS
+              {{ t("mail.starttls") }}
             </label>
-            <label class="flex items-center gap-2 text-sm">
+            <label class="flex items-center gap-1.5">
               <input
                 v-model="mail.mailSmtpAuth"
                 type="checkbox"
-                class="size-4 rounded border"
+                class="h-3.5 w-3.5"
               />
-              Authenticate
+              {{ t("mail.authenticate") }}
             </label>
           </div>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="flex flex-col gap-2">
-              <Label for="mail-sender-domain">Sender domain (Message-ID)</Label>
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label class="text-xs text-muted-foreground">
+              {{ t("mail.senderDomain") }}
               <Input
                 id="mail-sender-domain"
                 v-model="mail.mailSenderDomain"
+                class="mt-1 h-8"
                 placeholder="example.com"
                 autocomplete="off"
               />
-            </div>
-            <div class="flex flex-col gap-2">
-              <Label for="mail-smtp-password">SMTP password</Label>
+            </label>
+            <label class="text-xs text-muted-foreground">
+              {{ t("mail.smtpPassword") }}
               <Input
                 id="mail-smtp-password"
                 v-model="smtpPassword"
                 type="password"
-                :placeholder="saved.mailSmtpPassword ? '(unchanged)' : ''"
+                class="mt-1 h-8"
+                :placeholder="saved.mailSmtpPassword ? t('mail.unchanged') : ''"
                 autocomplete="new-password"
                 :disabled="!mail.mailSmtpAuth"
               />
-            </div>
+            </label>
           </div>
-        </template>
+        </div>
 
-        <!-- POST webhook -->
-        <template v-else>
-          <div class="flex flex-col gap-2">
-            <Label for="mail-webhook-url">Webhook URL</Label>
+        <!-- Webhook -->
+        <div v-else class="grid gap-3 sm:grid-cols-2">
+          <label class="text-xs text-muted-foreground sm:col-span-2">
+            {{ t("mail.webhookUrl") }}
             <Input
               id="mail-webhook-url"
               v-model="mail.mailWebhookUrl"
-              placeholder="https://..."
+              class="mt-1 h-8"
+              placeholder="https://…"
               type="url"
             />
-          </div>
-          <div class="flex flex-col gap-2">
-            <Label for="mail-post-token">Bearer token (optional)</Label>
+          </label>
+          <label class="text-xs text-muted-foreground">
+            {{ t("mail.token") }}
             <Input
               id="mail-post-token"
               v-model="postToken"
               type="password"
-              :placeholder="saved.mailPostToken ? '(unchanged)' : ''"
+              class="mt-1 h-8"
+              :placeholder="saved.mailPostToken ? t('mail.unchanged') : ''"
               autocomplete="new-password"
             />
-          </div>
-          <div class="flex flex-col gap-2">
-            <Label for="mail-preset">Payload format</Label>
+          </label>
+          <label class="text-xs text-muted-foreground">
+            {{ t("mail.preset") }}
             <select
               id="mail-preset"
               v-model="mail.mailPreset"
-              class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm"
+              class="mt-1 h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
             >
               <option v-for="p in PRESETS" :key="p.value" :value="p.value">
-                {{ p.label }}
+                {{ t(`mail.presets.${p.value}`) }}
               </option>
             </select>
-          </div>
-        </template>
+          </label>
+        </div>
+      </div>
 
-        <!-- Sender: the address every mail needs, and the name shown
-             before it. -->
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="flex flex-col gap-2">
-            <Label for="mail-from">Sender email</Label>
+      <!-- Sender: the address a mail goes out as, and the name shown
+           before it. A webhook format that leaves the sender to the relay
+           has no use for either, so they are not asked for. -->
+      <div v-if="needsSender" class="mb-5">
+        <h3 class="mb-2 text-sm font-semibold">{{ t("mail.sender") }}</h3>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="text-xs text-muted-foreground">
+            {{ t("mail.fromAddress") }}
             <Input
               id="mail-from"
               v-model="mail.mailFromAddress"
+              class="mt-1 h-8"
               placeholder="you@example.com"
               type="email"
               autocomplete="off"
             />
-          </div>
-          <div class="flex flex-col gap-2">
-            <Label for="mail-display">Display From (optional)</Label>
+          </label>
+          <label class="text-xs text-muted-foreground">
+            {{ t("mail.fromDisplay") }}
             <Input
               id="mail-display"
               v-model="mail.mailFromDisplay"
-              placeholder="Mentro"
+              class="mt-1 h-8"
+              :placeholder="t('brand.title')"
               autocomplete="off"
             />
-          </div>
+          </label>
         </div>
+      </div>
 
-        <p class="text-xs text-muted-foreground">{{ statusLine }}</p>
-
-        <!-- Test -->
-        <div class="flex flex-wrap items-center gap-2">
+      <!-- Test -->
+      <div>
+        <h3 class="mb-2 text-sm font-semibold">{{ t("mail.test") }}</h3>
+        <p class="mb-2 text-xs text-muted-foreground">
+          {{ t("mail.testDesc") }}
+        </p>
+        <form
+          class="flex flex-wrap items-center gap-2"
+          @submit.prevent="sendTest"
+        >
           <Input
             v-model="testRecipient"
             type="email"
-            class="h-9 w-56"
-            placeholder="test recipient"
+            class="h-8 w-64"
+            :placeholder="t('mail.testRecipient')"
+            :aria-label="t('mail.testRecipient')"
             :disabled="testing"
           />
           <Button
+            type="submit"
             variant="outline"
             size="sm"
-            :disabled="testing || !canTest || dirty || !testRecipient.trim()"
-            @click="sendTest"
+            :disabled="testing || !on || dirty || !testRecipient.trim()"
           >
-            {{ testing ? "Sending…" : "Send test" }}
+            {{ testing ? t("mail.sending") : t("mail.sendTest") }}
           </Button>
-        </div>
+        </form>
       </div>
-    </SettingsCard>
+    </template>
   </SettingsSection>
 </template>

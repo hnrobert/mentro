@@ -93,8 +93,9 @@ export function registerAdminRoutes(
   );
 
   // Send a test mail through the outgoing-mail configuration, to the
-  // address given — or the sender's own. A refusal comes back with the
-  // provider's reason, so the admin sees why.
+  // address given — or the sender's own, where there is one (a webhook
+  // format that leaves the sender to the relay has none). A refusal
+  // comes back with the provider's reason, so the admin sees why.
   app.post<{ Body: { to?: string } }>(
     "/api/admin/mail-test",
     guarded,
@@ -108,6 +109,9 @@ export function registerAdminRoutes(
       const to =
         String(request.body?.to ?? "").trim() ||
         (await getSettings()).mailFromAddress.trim();
+      if (!to) {
+        return reply.code(400).send({ error: "recipient required" });
+      }
       if (!EMAIL_RE.test(to)) {
         return reply.code(400).send({ error: "invalid recipient email" });
       }

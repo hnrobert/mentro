@@ -8,8 +8,18 @@ import type { Settings } from "./settings.service";
 const PRESET_NAMES = ["smtogo", "generic", "custom_example"] as const;
 export type MailPreset = (typeof PRESET_NAMES)[number];
 
+/** The format a webhook uses when none was chosen — or one that is not
+ *  known: Custom Example, `{ email, subject, content }`. */
+export const DEFAULT_MAIL_PRESET: MailPreset = "custom_example";
+
 function isPreset(value: string): value is MailPreset {
   return (PRESET_NAMES as readonly string[]).includes(value);
+}
+
+/** Whether a format's JSON carries the sender. Custom Example does not:
+ *  the relay picks its own, so there is no sender to configure for it. */
+export function carriesSender(preset: MailPreset): boolean {
+  return preset !== "custom_example";
 }
 
 export interface SmtpRoute {
@@ -49,12 +59,16 @@ export function fromHeader(route: MailRoute): string {
 }
 
 /** The route outgoing mail takes, or null while mail is not configured.
- *  Either way a sender address is needed; SMTP then needs a server (and
- *  a password when it logs in), the webhook a URL. */
+ *  SMTP needs a server and the sender's address (it is the login too),
+ *  and a password when it logs in. The webhook needs a URL, and the
+ *  sender's address only when its format carries it. */
 export function resolveMailRoute(s: Settings): MailRoute | null {
+  const preset = isPreset(s.mailPreset) ? s.mailPreset : DEFAULT_MAIL_PRESET;
+  const smtp = s.mailProvider === "smtp";
   const fromAddress = s.mailFromAddress.trim();
-  if (!fromAddress) return null;
-  if (s.mailProvider === "smtp") {
+  if (!fromAddress && (smtp || carriesSender(preset))) return null;
+  const fromDisplay = s.mailFromDisplay.trim();
+  if (smtp) {
     const host = s.mailSmtpServer.trim();
     if (!host) return null;
     const pass = s.mailSmtpPassword;
@@ -67,7 +81,7 @@ export function resolveMailRoute(s: Settings): MailRoute | null {
       requireTLS: s.mailSmtpTls,
       auth: s.mailSmtpAuth ? { user: fromAddress, pass } : null,
       fromAddress,
-      fromDisplay: s.mailFromDisplay.trim(),
+      fromDisplay,
       senderDomain: s.mailSenderDomain.trim(),
     };
   }
@@ -76,9 +90,9 @@ export function resolveMailRoute(s: Settings): MailRoute | null {
   return {
     provider: "post",
     url,
-    preset: isPreset(s.mailPreset) ? s.mailPreset : "generic",
+    preset,
     token: s.mailPostToken,
     fromAddress,
-    fromDisplay: s.mailFromDisplay.trim(),
+    fromDisplay,
   };
 }

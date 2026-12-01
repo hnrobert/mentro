@@ -1,5 +1,6 @@
 import { findSettings, upsertSetting } from "../repositories/misc.repository";
 import { ServiceError } from "../lib/errors";
+import { DEFAULT_MAIL_PRESET } from "./mail-config";
 
 /** App-wide settings persisted in the settings table. Complex values
  *  are JSON-encoded; credential values are masked on read (see
@@ -19,7 +20,8 @@ export interface Settings {
   /** When true, new registrations require admin approval after email verification. */
   requireApproval: boolean;
   mailProvider: MailProvider;
-  /** Webhook relay: the URL, its JSON's field-map preset, and an optional bearer token. */
+  /** Webhook relay: the URL, the preset that maps fields onto its JSON,
+   *  and an optional bearer token. */
   mailWebhookUrl: string;
   mailPreset: string;
   mailPostToken: string;
@@ -75,7 +77,7 @@ const DEFAULTS: Settings = {
   requireApproval: false,
   mailProvider: "smtp",
   mailWebhookUrl: "",
-  mailPreset: "generic",
+  mailPreset: DEFAULT_MAIL_PRESET,
   mailPostToken: "",
   mailSmtpServer: "",
   mailSmtpPort: 587,
