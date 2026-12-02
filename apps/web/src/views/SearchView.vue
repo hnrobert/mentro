@@ -5,13 +5,22 @@ import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
 import { assistantStream, api, type AssistantSource } from "@/api/client";
 import MarkdownView from "@/components/MarkdownView.vue";
+import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
 import { fetchGroups, type GroupNode } from "@/api/library";
+import {
+  fetchSearchHistory,
+  recordSearch,
+  removeSearch,
+  type SearchHistoryEntry,
+} from "@/api/account";
 import { rememberAssetName } from "@/composables/useBreadcrumbs";
+import { toastApiError } from "@/lib/toastApiError";
 import {
   BookOpen,
   ChevronDown,
   FileText,
+  History,
   Library,
   Search,
   RotateCcw,
@@ -82,6 +91,7 @@ interface SnippetPart {
 }
 
 const router = useRouter();
+const { t } = useI18n();
 const query = ref("");
 const hits = ref<DisplayHit[]>([]);
 const searched = ref(false);
@@ -151,6 +161,7 @@ async function fetchSuggestions(seq: number): Promise<void> {
  *  a search, whose results the list must not open over. */
 function onQueryInput(): void {
   if (composing.value) return;
+  // (Typing takes the recent searches away: see the watch below.)
   requestSuggestions();
 }
 
@@ -185,6 +196,29 @@ function chooseSuggestion(item: (typeof suggestItems.value)[number]): void {
 }
 
 function suggestKeydown(e: KeyboardEvent): void {
+  if (historyOpen.value) {
+    const count = searchHistory.value.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      historyIndex.value =
+        e.key === "ArrowDown"
+          ? (historyIndex.value + 1) % count
+          : (historyIndex.value - 1 + count) % count;
+      return;
+    }
+    if (e.key === "Escape") {
+      closeHistory();
+      return;
+    }
+    // The highlighted row: Enter runs its search, Delete forgets it.
+    if (historyIndex.value >= 0 && (e.key === "Enter" || e.key === "Delete")) {
+      e.preventDefault();
+      const entry = searchHistory.value[historyIndex.value]!;
+      if (e.key === "Enter") chooseHistory(entry);
+      else void removeHistory(entry);
+      return;
+    }
+  }
   if (!suggestOpen.value || suggestCount.value === 0) return;
   if (e.key === "ArrowDown") {
     e.preventDefault();
@@ -198,6 +232,102 @@ function suggestKeydown(e: KeyboardEvent): void {
   } else if (e.key === "Enter" && suggestIndex.value >= 0) {
     e.preventDefault();
     chooseSuggestion(suggestItems.value[suggestIndex.value]!);
+  }
+}
+
+// --- recent searches (whenever the box is in focus with nothing typed) ---
+
+const searchHistory = ref<SearchHistoryEntry[]>([]);
+const historyOpen = ref(false);
+/** Highlighted row: -1 = none. */
+const historyIndex = ref(-1);
+/** Whether the box has focus: the lists under it exist only while it does. */
+const boxFocused = ref(false);
+/** The number of the latest request that changes the list, so an older
+ *  reply cannot overwrite a newer one. */
+let historySeq = 0;
+
+/** The recent searches show whenever the box is in focus with nothing
+ *  typed and there is something to show — on focus, and again once what
+ *  was typed is deleted. Typing, or leaving the box, takes them away.
+ *  Escape and Enter on the empty box close them until one of that changes. */
+watch(
+  () =>
+    boxFocused.value &&
+    query.value.trim() === "" &&
+    searchHistory.value.length > 0,
+  (show) => {
+    if (show) openHistory();
+    else closeHistory();
+  },
+);
+
+async function loadSearchHistory(): Promise<void> {
+  try {
+    searchHistory.value = await fetchSearchHistory();
+  } catch {
+    /* best-effort: no list is better than an error */
+  }
+}
+
+function openHistory(): void {
+  historyIndex.value = -1;
+  historyOpen.value = true;
+}
+
+function closeHistory(): void {
+  historyOpen.value = false;
+  historyIndex.value = -1;
+}
+
+function onBoxFocus(): void {
+  boxFocused.value = true;
+}
+
+/** A click on an empty box that already has focus fires no focus event
+ *  (it had closed the list with Escape): bring the list back. */
+function onBoxClick(): void {
+  if (!query.value.trim() && searchHistory.value.length > 0) openHistory();
+}
+
+/** The suggestions belong to the box too: away from it, they are gone. */
+function onBoxBlur(): void {
+  boxFocused.value = false;
+  closeSuggest();
+}
+
+/** A search that ran goes to the top of the list. */
+async function rememberSearch(q: string): Promise<void> {
+  const seq = ++historySeq;
+  try {
+    const entries = await recordSearch(q);
+    if (seq !== historySeq) return;
+    searchHistory.value = entries;
+  } catch {
+    /* best-effort */
+  }
+}
+
+function chooseHistory(entry: SearchHistoryEntry): void {
+  closeHistory();
+  query.value = entry.query;
+  void submitSearch();
+}
+
+async function removeHistory(entry: SearchHistoryEntry): Promise<void> {
+  const seq = ++historySeq;
+  try {
+    await removeSearch(entry.id);
+    if (seq !== historySeq) return;
+    searchHistory.value = searchHistory.value.filter((e) => e.id !== entry.id);
+    if (searchHistory.value.length === 0) closeHistory();
+    else
+      historyIndex.value = Math.min(
+        historyIndex.value,
+        searchHistory.value.length - 1,
+      );
+  } catch (err) {
+    toastApiError(err);
   }
 }
 
@@ -246,8 +376,11 @@ function advancedParams(): string {
   return parts.length ? `&${parts.join("&")}` : "";
 }
 
-async function submitSearch(): Promise<void> {
+/** `remember` is false when a change of filter merely re-runs the
+ *  search: that is not a new search, and must not reorder the list. */
+async function submitSearch(remember = true): Promise<void> {
   const q = query.value.trim();
+  closeHistory();
   if (!q) {
     hits.value = [];
     searched.value = false;
@@ -272,6 +405,7 @@ async function submitSearch(): Promise<void> {
     // Auto AI overview (Google-style): streams in above the results.
     aiRated.value = null;
     void runAi("summarize");
+    if (remember) void rememberSearch(q);
   } catch (err) {
     error.value = String(err);
     toast.error("Search failed");
@@ -283,10 +417,10 @@ async function submitSearch(): Promise<void> {
 
 /** Re-run when scope/groups/advanced change (they are part of the query). */
 watch([scope, selectedGroups], () => {
-  if (query.value.trim()) void submitSearch();
+  if (query.value.trim()) void submitSearch(false);
 });
 watch([mtimeFrom, mtimeTo, sortBy, sortDir], () => {
-  if (query.value.trim()) void submitSearch();
+  if (query.value.trim()) void submitSearch(false);
 });
 
 /** Split "[foo] bar [baz]" snippets into highlightable parts. */
@@ -381,6 +515,7 @@ const groupFilterActive = computed(() => selectedGroups.value.size > 0);
 onMounted(() => {
   void loadGroups();
   void loadModels();
+  void loadSearchHistory();
 });
 
 // --- AI assistant card (inline, streaming) ---------------------------------
@@ -600,7 +735,7 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
       <div class="relative mx-auto max-w-xl">
         <form
           class="flex items-center gap-2 rounded-xl border bg-background p-1.5 pl-4 shadow-sm transition-shadow focus-within:shadow-md focus-within:ring-1 focus-within:ring-ring"
-          @submit.prevent="submitSearch"
+          @submit.prevent="submitSearch()"
         >
           <Search
             class="h-4 w-4 shrink-0 text-muted-foreground"
@@ -612,6 +747,9 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
             class="h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
             autocomplete="off"
             spellcheck="false"
+            @focus="onBoxFocus"
+            @blur="onBoxBlur"
+            @click="onBoxClick"
             @input="onQueryInput"
             @compositionstart="onCompositionStart"
             @compositionend="onCompositionEnd"
@@ -628,6 +766,42 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
           </button>
           <Button type="submit" size="sm" :disabled="busy">Search</Button>
         </form>
+
+        <!-- Recent searches: while the box is empty and in focus. A row
+             runs its search; the ✕ on it forgets that search. -->
+        <div
+          v-if="historyOpen"
+          class="absolute inset-x-0 top-full z-40 mt-2 max-h-80 overflow-y-auto rounded-xl border bg-background py-1 text-left shadow-lg"
+          role="group"
+          :aria-label="t('search.recentSearches')"
+          @mousedown.prevent
+        >
+          <div
+            v-for="(entry, i) in searchHistory"
+            :key="entry.id"
+            class="flex w-full items-center pr-1.5 transition-colors"
+            :class="i === historyIndex ? 'bg-accent' : 'hover:bg-accent/60'"
+            @mouseenter="historyIndex = i"
+          >
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 items-center gap-2.5 px-4 py-2 text-left text-sm"
+              @click="chooseHistory(entry)"
+            >
+              <History class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+              <span class="min-w-0 flex-1 truncate">{{ entry.query }}</span>
+            </button>
+            <button
+              type="button"
+              class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              :aria-label="t('search.removeSearch')"
+              :title="t('search.removeSearch')"
+              @click="removeHistory(entry)"
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
 
         <!-- Suggestion dropdown (terms + quick-jump hits) -->
         <div

@@ -1,6 +1,7 @@
 /** Self-service account routes (/api/me/*): interface preferences, the
- *  email-change flow and session control. Auth guard and rate limits
- *  stay here (HTTP policy); domain logic lives in auth.service. */
+ *  email-change flow, session control and the account's recent searches.
+ *  Auth guard and rate limits stay here (HTTP policy); domain logic
+ *  lives in the services. */
 
 import type { FastifyInstance } from "fastify";
 import { authGuard } from "../auth/guards";
@@ -10,6 +11,12 @@ import {
   signOutOthers,
   updatePreferences,
 } from "../services/auth.service";
+import {
+  clearSearchHistory,
+  listSearchHistory,
+  recordSearch,
+  removeSearch,
+} from "../services/search-history.service";
 
 export function registerAccountRoutes(
   app: FastifyInstance,
@@ -65,4 +72,34 @@ export function registerAccountRoutes(
       ),
     }),
   );
+
+  // --- recent searches: what the search box offers before typing -------
+
+  app.get("/api/me/search-history", guarded, async (request) => ({
+    entries: await listSearchHistory(request.user!.id),
+  }));
+
+  // A search that ran: back to the top, the oldest forgotten past the
+  // cap. Answers with the list as it stands, so the page needs no second
+  // request.
+  app.post<{ Body: { query?: unknown } }>(
+    "/api/me/search-history",
+    guarded,
+    async (request) => ({
+      entries: await recordSearch(request.user!.id, request.body?.query),
+    }),
+  );
+
+  // Forget one (the ✕ on a row), or all of them (Settings).
+  app.delete<{ Params: { id: string } }>(
+    "/api/me/search-history/:id",
+    guarded,
+    async (request) => ({
+      removed: await removeSearch(request.user!.id, request.params.id),
+    }),
+  );
+
+  app.delete("/api/me/search-history", guarded, async (request) => ({
+    removed: await clearSearchHistory(request.user!.id),
+  }));
 }

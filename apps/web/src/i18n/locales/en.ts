@@ -15,6 +15,8 @@ export default {
     hero: "Knowledge Base",
     noResults: "No results. Try different keywords or adjust the filters.",
     noMatch: "No matching results — adjust the kind or group filters.",
+    recentSearches: "Recent searches",
+    removeSearch: "Remove this search",
     result: "result",
     results: "results",
     groups: "Groups",
@@ -54,6 +56,14 @@ export default {
     model: "AI model",
     modelDesc: "Used for the AI overview on the search page.",
     modelDefault: "Site default ({name})",
+    searchHistory: "Search history",
+    searchHistoryDesc:
+      "Recent searches are offered under the search box before you type.",
+    clearSearchHistory: "Clear search history",
+    clearSearchHistoryTitle: "Clear search history?",
+    clearSearchHistoryBody:
+      "Every recent search on this account is forgotten. This can't be undone.",
+    searchHistoryCleared: "Search history cleared",
   },
   security: {
     password: "Password",
@@ -147,9 +157,9 @@ export default {
       preferences: {
         title: "Preferences",
         description:
-          "Language, appearance and the AI model used for your answers.",
+          "Language, appearance, the AI model used for your answers, and your search history.",
         keywords:
-          "language theme dark light appearance system interface model ai 语言 主题 深色 浅色 外观 界面 模型 偏好",
+          "language theme dark light appearance system interface model ai search history recent searches privacy 语言 主题 深色 浅色 外观 界面 模型 偏好 搜索历史 最近搜索 隐私",
       },
       "account-security": {
         title: "Account security",

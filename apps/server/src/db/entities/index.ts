@@ -13,3 +13,4 @@ export * from "./user-session.entity";
 export * from "./user.entity";
 export * from "./llm-endpoint.entity";
 export * from "./ai-feedback.entity";
+export * from "./search-history.entity";

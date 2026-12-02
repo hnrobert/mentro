@@ -29,6 +29,7 @@ import {
   writeDirMeta,
   type DirPermissionEntry,
 } from "../storage/pool-paths";
+import { clearSearchHistory } from "./search-history.service";
 import { ServiceError } from "../lib/errors";
 
 const USERNAME_RE = /^[A-Za-z0-9_-]{3,32}$/;
@@ -119,6 +120,8 @@ export async function removeUser(actorId: string, id: string): Promise<void> {
   const user = await findUserById(id);
   if (!user) throw new ServiceError(404, "not found");
   await revokeAllSessions(user.id);
+  // The account's searches go with it.
+  await clearSearchHistory(user.id);
   await deleteUser(user.id);
 }
 

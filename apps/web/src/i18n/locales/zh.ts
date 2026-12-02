@@ -15,6 +15,8 @@ export default {
     hero: "知识库",
     noResults: "无结果。换个关键词或调整筛选条件试试。",
     noMatch: "没有匹配结果——调整类型或分组筛选。",
+    recentSearches: "最近搜索",
+    removeSearch: "删除这条搜索",
     result: "条结果",
     results: "条结果",
     groups: "分组",
@@ -54,6 +56,12 @@ export default {
     model: "AI 模型",
     modelDesc: "搜索页的 AI 概览使用的模型。",
     modelDefault: "站点默认（{name}）",
+    searchHistory: "搜索历史",
+    searchHistoryDesc: "在搜索框输入之前，会先显示最近的搜索。",
+    clearSearchHistory: "清除搜索历史",
+    clearSearchHistoryTitle: "清除搜索历史？",
+    clearSearchHistoryBody: "该账号的所有最近搜索都会被删除，且无法恢复。",
+    searchHistoryCleared: "已清除搜索历史",
   },
   security: {
     password: "密码",
@@ -142,9 +150,9 @@ export default {
     sections: {
       preferences: {
         title: "偏好设置",
-        description: "界面语言、外观，以及回答问题时使用的 AI 模型。",
+        description: "界面语言、外观、回答问题时使用的 AI 模型，以及搜索历史。",
         keywords:
-          "language theme dark light appearance system interface model ai 语言 主题 深色 浅色 外观 界面 模型 偏好",
+          "language theme dark light appearance system interface model ai search history recent searches privacy 语言 主题 深色 浅色 外观 界面 模型 偏好 搜索历史 最近搜索 隐私",
       },
       "account-security": {
         title: "账号安全",
