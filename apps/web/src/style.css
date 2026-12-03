@@ -70,11 +70,173 @@
   --radius-sm: calc(var(--radius) - 4px);
 }
 
+/* The browser follows the theme for what it draws itself: a date
+   picker's calendar, a select's list, scroll bars. */
+:root {
+  color-scheme: light;
+}
+
+.dark {
+  color-scheme: dark;
+}
+
 @layer base {
   * {
     @apply border-border;
   }
   body {
     @apply bg-background text-foreground;
+  }
+  /* A checkbox or radio with no size of its own is the usual 16 px. In
+     this layer, so that a `h-3 w-3` on one still has its way. */
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+/* --- controls the browser would draw itself -------------------------------
+   Checkboxes, radios and selects are drawn Mentro's way: the theme's
+   colors and radius, the primary fill when picked, the same chevron as
+   the rest of the page. They stay real inputs — keyboard, forms and
+   screen readers are the browser's — only the looks change.
+
+   Deliberately not in a layer: a Tailwind utility on the same element
+   (`rounded` or `px-2` on a select, `rounded` on a checkbox) sits in
+   one, and must not bring the browser's shape or padding back. Size is
+   the exception and lives in the base layer above. */
+
+:root {
+  --widget-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23737373' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --widget-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  --widget-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E");
+}
+
+.dark {
+  --widget-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a3a3a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  margin: 0;
+  border: 1px solid var(--input);
+  background: var(--background);
+  vertical-align: middle;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  border-radius: 25%;
+}
+
+input[type="radio"] {
+  border-radius: 50%;
+}
+
+/* The mark, cut out of the box's own color by a mask. Laid over the
+   box from corner to corner rather than sized in percent: an input gives
+   its pseudo-element nothing to take a percentage of (it came out 0 × 0). */
+input[type="checkbox"]::before,
+input[type="radio"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: currentColor;
+  opacity: 0;
+  transform: scale(0);
+}
+
+input[type="checkbox"]::before {
+  -webkit-mask: var(--widget-tick) center / 100% no-repeat;
+  mask: var(--widget-tick) center / 100% no-repeat;
+}
+
+input[type="radio"]::before {
+  border-radius: 50%;
+}
+
+input[type="checkbox"]:not(:checked, :indeterminate):hover:not(:disabled),
+input[type="radio"]:not(:checked):hover:not(:disabled) {
+  border-color: var(--muted-foreground);
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate,
+input[type="radio"]:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+input[type="checkbox"]:checked::before,
+input[type="checkbox"]:indeterminate::before {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Part of what is inside is picked: a line rather than a tick. */
+input[type="checkbox"]:indeterminate::before {
+  -webkit-mask: var(--widget-dash) center / 100% no-repeat;
+  mask: var(--widget-dash) center / 100% no-repeat;
+}
+
+input[type="radio"]:checked::before {
+  opacity: 1;
+  transform: scale(0.5);
+}
+
+select {
+  appearance: none;
+  padding-right: 2rem;
+  border-radius: calc(var(--radius) - 2px);
+  background-image: var(--widget-chevron);
+  background-repeat: no-repeat;
+  background-position: right 0.5rem center;
+  background-size: 1rem;
+  cursor: pointer;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  padding: 0;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+
+/* Seen from the keyboard: the same ring the inputs' color uses, held a
+   little off so it clears the box. */
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible,
+select:focus-visible,
+input[type="date"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled,
+select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="checkbox"]::before,
+  input[type="radio"]::before {
+    transition:
+      background-color 150ms,
+      border-color 150ms,
+      opacity 120ms,
+      transform 120ms ease-out;
   }
 }
