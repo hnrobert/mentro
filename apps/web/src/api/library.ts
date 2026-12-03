@@ -50,6 +50,128 @@ export function flattenGroups(nodes: GroupNode[], depth = 0): GroupRow[] {
   ]);
 }
 
+// --- picking groups, as a tree of checkboxes --------------------------------
+//
+// A picked directory is in the selection with everything inside it. A
+// directory that is in the selection therefore stands for its whole
+// subtree, one that is not stands for none of it — or for some, which is
+// the dash. Nothing else is stored: a parent is read off its children.
+
+/** Every directory from `id` down, `id` first — or null for an id the
+ *  tree does not hold. */
+function subtreeOf(id: string, nodes: GroupNode[]): GroupNode[] | null {
+  for (const node of nodes) {
+    if (node.id === id) {
+      return [node, ...(subtreeOfChildren(node.children) ?? [])];
+    }
+    const below = subtreeOf(id, node.children ?? []);
+    if (below) return below;
+  }
+  return null;
+}
+
+function subtreeOfChildren(nodes: GroupNode[]): GroupNode[] | null {
+  return nodes.length > 0
+    ? nodes.flatMap((n) => [n, ...(subtreeOfChildren(n.children) ?? [])])
+    : null;
+}
+
+/** The path of directories from `id` up to the top, nearest first. */
+function ancestorsOf(
+  id: string,
+  nodes: GroupNode[],
+  trail: GroupNode[] = [],
+): GroupNode[] | null {
+  for (const node of nodes) {
+    if (node.id === id) return trail;
+    const below = ancestorsOf(id, node.children ?? [], [node, ...trail]);
+    if (below) return below;
+  }
+  return null;
+}
+
+/** Pick or unpick a directory the way a tree of checkboxes works: it
+ *  brings its whole subtree with it, on or off, and each ancestor ends
+ *  up at what is picked below it — in the selection when all of it is,
+ *  out when some or none is. An id the tree does not hold (the ungrouped
+ *  files) is a plain checkbox. Answers a new set; `selected` is not
+ *  changed. */
+export function toggleGroupSelection(
+  selected: ReadonlySet<string>,
+  id: string,
+  tree: GroupNode[],
+): Set<string> {
+  const next = new Set(selected);
+  const subtree = subtreeOf(id, tree);
+  if (!subtree) {
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  }
+  const ids = subtree.map((node) => node.id);
+  if (selected.has(id)) {
+    for (const d of ids) next.delete(d);
+    // An ancestor that stood for its whole subtree no longer does.
+    for (const ancestor of ancestorsOf(id, tree) ?? [])
+      next.delete(ancestor.id);
+    return next;
+  }
+  for (const d of ids) next.add(d);
+  // …and an ancestor whose every child is now picked stands for its
+  // whole subtree again — as does one above it, if the same holds.
+  for (const ancestor of ancestorsOf(id, tree) ?? []) {
+    const whole = (ancestor.children ?? []).every((child) =>
+      next.has(child.id),
+    );
+    if (!whole) break;
+    next.add(ancestor.id);
+  }
+  return next;
+}
+
+/** The directories that show the dash: not picked themselves, with
+ *  something — not everything — inside them picked. */
+export function partlyPickedDirectories(
+  selected: ReadonlySet<string>,
+  tree: GroupNode[],
+): Set<string> {
+  const partial = new Set<string>();
+  const walk = (nodes: GroupNode[]): boolean => {
+    // true: something in this subtree is picked
+    let any = false;
+    for (const node of nodes) {
+      const below = walk(node.children ?? []);
+      if (selected.has(node.id) || below) any = true;
+      if (!selected.has(node.id) && below) partial.add(node.id);
+    }
+    return any;
+  };
+  walk(tree);
+  return partial;
+}
+
+/** What to ask the server for: the picked directories that have no picked
+ *  directory above them, in tree order — a directory's answer already
+ *  covers everything inside it. Ids outside the tree (the ungrouped
+ *  files) always count. */
+export function pickedDirectories(
+  selected: ReadonlySet<string>,
+  tree: GroupNode[],
+): string[] {
+  const picked: string[] = [];
+  const walk = (nodes: GroupNode[], underPicked: boolean): void => {
+    for (const node of nodes) {
+      const on = selected.has(node.id);
+      if (on && !underPicked) picked.push(node.id);
+      walk(node.children ?? [], underPicked || on);
+    }
+  };
+  walk(tree, false);
+  const known = new Set(flattenGroups(tree).map((row) => row.group.id));
+  for (const id of selected) if (!known.has(id)) picked.push(id);
+  return picked;
+}
+
 /** How much further in a nested group sits in a dropdown, per level.
  *  Repeated once per `GroupRow.depth` in front of the name: an `<option>`
  *  cannot be indented with styles, and ordinary spaces collapse —

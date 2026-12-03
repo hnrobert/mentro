@@ -8,7 +8,14 @@ import { assistantStream, api, type AssistantSource } from "@/api/client";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { useI18n } from "vue-i18n";
 import { toast } from "vue-sonner";
-import { fetchGroups, type GroupNode } from "@/api/library";
+import {
+  fetchGroups,
+  flattenGroups,
+  partlyPickedDirectories,
+  pickedDirectories,
+  toggleGroupSelection,
+  type GroupNode,
+} from "@/api/library";
 import {
   fetchSearchHistory,
   recordSearch,
@@ -98,7 +105,10 @@ const hits = ref<DisplayHit[]>([]);
 const searched = ref(false);
 const busy = ref(false);
 const error = ref("");
-const kindFilter = ref<string>("");
+/** The kinds shown; none picked means every kind. Each is a toggle: pick
+ *  it, pick more, pick it again to drop it. Chosen among the hits in hand,
+ *  so it is applied here and not by a new search. */
+const kindFilter = ref<string[]>([]);
 const scope = ref<Scope>("everywhere");
 
 // --- suggestions (as-you-type) ---
@@ -344,7 +354,7 @@ const selectedGroups = ref(new Set<string>());
 
 function groupParams(): string {
   if (!groupFilterActive.value) return "";
-  return `&groups=${encodeURIComponent([...selectedGroups.value].join(","))}`;
+  return `&groups=${encodeURIComponent(pickedGroups.value.join(","))}`;
 }
 
 /** Snapshot of what produced the displayed hits — summarize must
@@ -417,7 +427,7 @@ async function submitSearch(remember = true): Promise<void> {
     executedQuery.value = q;
     executedScope.value = scope.value;
     executedGroups.value = groupFilterActive.value
-      ? [...selectedGroups.value].join(",")
+      ? pickedGroups.value.join(",")
       : "";
     // Auto AI overview (Google-style): streams in above the results.
     aiRated.value = null;
@@ -458,9 +468,25 @@ function parseSnippet(snippet: string | null): SnippetPart[] {
   return parts;
 }
 
+/** "All" is on while no kind is picked; a kind while it is. */
+function kindOn(kind: string): boolean {
+  return kind === ""
+    ? kindFilter.value.length === 0
+    : kindFilter.value.includes(kind);
+}
+function toggleKind(kind: string): void {
+  const i = kindFilter.value.indexOf(kind);
+  if (i >= 0) kindFilter.value.splice(i, 1);
+  else kindFilter.value.push(kind);
+}
+const kindLabels = computed(() =>
+  KIND_FILTERS.filter((f) => kindFilter.value.includes(f.value)).map(
+    (f) => f.label,
+  ),
+);
 const filteredHits = computed(() =>
-  kindFilter.value
-    ? hits.value.filter((h) => h.kind === kindFilter.value)
+  kindFilter.value.length > 0
+    ? hits.value.filter((h) => kindFilter.value.includes(h.kind))
     : hits.value,
 );
 
@@ -506,21 +532,12 @@ async function loadGroups(): Promise<void> {
   }
 }
 
-function flattenGroups(
-  nodes: GroupNode[],
-  depth = 0,
-): Array<GroupNode & { depth: number }> {
-  return nodes.flatMap((n) => [
-    { ...n, depth },
-    ...flattenGroups(n.children ?? [], depth + 1),
-  ]);
-}
-
 function toggleGroup(id: string): void {
-  const next = new Set(selectedGroups.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  selectedGroups.value = next;
+  selectedGroups.value = toggleGroupSelection(
+    selectedGroups.value,
+    id,
+    groups.value,
+  );
 }
 
 function clearGroups(): void {
@@ -528,6 +545,18 @@ function clearGroups(): void {
 }
 
 const groupFilterActive = computed(() => selectedGroups.value.size > 0);
+/** The directories that show the dash: a tick is being in the selection
+ *  (see toggleGroupSelection), a dash having some, not all, of what is
+ *  inside it picked. */
+const dashedGroups = computed(() =>
+  partlyPickedDirectories(selectedGroups.value, groups.value),
+);
+/** What is asked for, and counted on the switch: the picked directories
+ *  with none picked above them — a directory's answer covers everything
+ *  inside it, so its parts need not be named. */
+const pickedGroups = computed(() =>
+  pickedDirectories(selectedGroups.value, groups.value),
+);
 
 onMounted(() => {
   void loadGroups();
@@ -870,12 +899,15 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
     </div>
 
     <!-- Filters: the scope and the switches of the two panels on one
-         line, as wide as the search box; the kinds under them, centred on
-         the page so they hold one line; and a panel under those, on the
-         box's width again, when it is open. -->
-    <div class="mb-6 flex flex-col gap-2.5">
+         line, as wide as the page — a count on a switch must not push
+         the other onto a second line. The block is its own container, so
+         "is there room" (620 px, with the count on) is asked of the page
+         column, not the window: the sidebar can be dragged wide. Without
+         the room the line wraps, centred. Under it the kinds, centred on the page so they hold one
+         line; and a panel, on the search box's width, when it is open. -->
+    <div class="@container mb-6 flex flex-col gap-2.5">
       <div
-        class="mx-auto flex w-full max-w-xl flex-wrap items-center justify-center gap-2 sm:justify-between"
+        class="flex flex-wrap items-center justify-center gap-2 @min-[620px]:flex-nowrap @min-[620px]:justify-between"
       >
         <Segmented
           v-model="scopeModel"
@@ -896,7 +928,7 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
               v-if="groupFilterActive"
               class="rounded-full bg-primary px-1.5 text-[11px] leading-4 text-primary-foreground"
             >
-              {{ selectedGroups.size }}
+              {{ pickedGroups.length }}
             </span>
             <ChevronDown
               class="h-3.5 w-3.5 transition-transform"
@@ -936,13 +968,13 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
           :key="f.value"
           class="rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-40"
           :class="
-            kindFilter === f.value
+            kindOn(f.value)
               ? 'border-primary bg-primary text-primary-foreground'
               : 'border-transparent bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
           "
-          :aria-pressed="kindFilter === f.value"
+          :aria-pressed="kindOn(f.value)"
           :disabled="f.value !== '' && searched && !kindCounts.has(f.value)"
-          @click="kindFilter = f.value"
+          @click="f.value === '' ? (kindFilter = []) : toggleKind(f.value)"
         >
           {{ f.label }}
           <span
@@ -972,15 +1004,16 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
           </div>
           <div class="max-h-64 overflow-y-auto pr-1">
             <label
-              v-for="g in flattenGroups(groups)"
+              v-for="{ group: g, depth } in flattenGroups(groups)"
               :key="g.id"
               class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs transition-colors hover:bg-accent/60"
-              :style="{ paddingLeft: `${g.depth * 14 + 6}px` }"
+              :style="{ paddingLeft: `${depth * 14 + 6}px` }"
             >
               <input
                 type="checkbox"
                 class="h-4 w-4 shrink-0"
                 :checked="selectedGroups.has(g.id)"
+                :indeterminate="dashedGroups.has(g.id)"
                 @change="toggleGroup(g.id)"
               />
               <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
@@ -1261,15 +1294,12 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
         {{ filteredHits.length === 1 ? "result" : "results" }}
       </span>
       <span
-        v-if="kindFilter || groupFilterActive || scope !== 'everywhere'"
+        v-if="kindFilter.length || groupFilterActive || scope !== 'everywhere'"
         class="text-[11px] text-muted-foreground/70"
       >
         {{ SCOPES.find((sc) => sc.value === scope)?.label
-        }}{{
-          kindFilter
-            ? " · " + KIND_FILTERS.find((f) => f.value === kindFilter)?.label
-            : ""
-        }}{{ groupFilterActive ? " · " + selectedGroups.size + " groups" : "" }}
+        }}{{ kindLabels.length ? " · " + kindLabels.join(", ") : ""
+        }}{{ groupFilterActive ? " · " + pickedGroups.length + " groups" : "" }}
       </span>
     </div>
 
