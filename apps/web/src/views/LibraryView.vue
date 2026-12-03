@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { Pencil, Plus, RefreshCw, Shield, Trash2 } from "lucide-vue-next";
+import {
+  Check,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Shield,
+  Trash2,
+  X,
+} from "lucide-vue-next";
 import { useI18n } from "vue-i18n";
 import PermissionDialog from "@/components/PermissionDialog.vue";
 import { useAuthStore } from "@/stores/auth";
@@ -19,7 +27,14 @@ const permTarget = ref<{
   targetId: string;
   name: string;
 } | null>(null);
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import {
+  computed,
+  onMounted,
+  onUnmounted,
+  ref,
+  watch,
+  type Directive,
+} from "vue";
 import { useRouter } from "vue-router";
 import Button from "@/components/ui/Button.vue";
 import Input from "@/components/ui/Input.vue";
@@ -53,8 +68,19 @@ const statusFilter = ref<string[]>([]);
 const openMenu = ref<string | null>(null); // column key of open menu
 const busy = ref(false);
 const newGroupName = ref("");
-const showInput = ref<string | null>(null); // group id being renamed
+/** The group whose name is being changed, and what it is being changed to. */
+const renaming = ref<GroupNode | null>(null);
 const renameValue = ref("");
+const renameBusy = ref(false);
+/** On the rename box the moment it is on screen: the caret in it and the
+ *  whole name selected, so typing replaces it. (A template ref would do
+ *  it after a tick; this does not depend on one.) */
+const vFocusSelect: Directive<HTMLInputElement> = {
+  mounted: (el) => {
+    el.focus();
+    el.select();
+  },
+};
 
 // --- Resizable columns ---
 // Column keys match the data row order: filename, type, size, added, fileTime, status, actions
@@ -181,22 +207,48 @@ watch(search, () => {
 async function addGroup(): Promise<void> {
   const name = newGroupName.value.trim();
   if (!name) return;
-  await createGroup(name, selectedGroup.value ?? "");
-  newGroupName.value = "";
-  await loadGroups();
+  try {
+    await createGroup(name, selectedGroup.value ?? "");
+    newGroupName.value = "";
+    await loadGroups();
+  } catch (err) {
+    toastApiError(err);
+  }
 }
 
 function startRename(g: GroupNode): void {
-  showInput.value = g.id;
+  renaming.value = g;
   renameValue.value = g.name;
 }
 
+function cancelRename(): void {
+  renaming.value = null;
+  renameValue.value = "";
+}
+
 async function commitRename(): Promise<void> {
-  if (showInput.value && renameValue.value.trim()) {
-    await renameGroup(showInput.value, renameValue.value.trim());
+  const g = renaming.value;
+  if (!g || renameBusy.value) return;
+  const name = renameValue.value.trim();
+  // An empty box, or the name it already had: nothing to do.
+  if (!name || name === g.name) {
+    cancelRename();
+    return;
   }
-  showInput.value = null;
-  await loadGroups();
+  renameBusy.value = true;
+  try {
+    const { group } = await renameGroup(g.id, name);
+    // A group's id is its path, so it changed with the name: stay on
+    // the group if it was the one open.
+    if (selectedGroup.value === g.id) selectedGroup.value = group.id;
+    cancelRename();
+    await loadGroups();
+    toast.success(`Group renamed to "${name}"`);
+  } catch (err) {
+    toastApiError(err);
+  } finally {
+    renameBusy.value = false;
+  }
 }
 
 async function removeGroup(g: GroupNode): Promise<void> {
@@ -395,7 +447,45 @@ onMounted(() => {
         <span class="ml-1 text-xs text-muted-foreground">{{ ungrouped }}</span>
       </button>
       <template v-for="{ g, depth } in flatten(groups)" :key="g.id">
+        <!-- Renaming: the row itself is the editor, on the name's own
+             line and at its indentation. Enter saves, Escape gives up. -->
         <div
+          v-if="renaming?.id === g.id"
+          class="mb-0.5 flex items-center gap-1 rounded bg-accent py-1 pr-1"
+          :style="{ paddingLeft: `${12 + depth * 16}px` }"
+        >
+          <Input
+            v-focus-select
+            v-model="renameValue"
+            class="h-7 px-2 text-sm"
+            aria-label="Group name"
+            :disabled="renameBusy"
+            @keydown.enter.prevent="commitRename"
+            @keydown.esc.prevent="cancelRename"
+          />
+          <button
+            type="button"
+            class="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
+            :disabled="renameBusy"
+            aria-label="Cancel"
+            title="Cancel (Esc)"
+            @click="cancelRename"
+          >
+            <X class="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            class="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:pointer-events-none disabled:opacity-50"
+            :disabled="renameBusy"
+            aria-label="Save"
+            title="Save (Enter)"
+            @click="commitRename"
+          >
+            <Check class="h-4 w-4" />
+          </button>
+        </div>
+        <div
+          v-else
           class="group flex items-center rounded px-3 py-1.5 text-sm transition-colors hover:bg-accent"
           :class="selectedGroup === g.id ? 'bg-accent font-medium' : ''"
           :style="{ paddingLeft: `${12 + depth * 16}px` }"
@@ -439,17 +529,6 @@ onMounted(() => {
               <Trash2 class="h-3.5 w-3.5" />
             </button>
           </span>
-        </div>
-        <div v-if="showInput === g.id" class="mb-1 flex gap-1 px-2">
-          <Input
-            v-model="renameValue"
-            class="h-7 text-xs"
-            @keyup.enter="commitRename"
-            @keyup.esc="showInput = null"
-          />
-          <Button size="sm" class="h-7 px-2 text-xs" @click="commitRename">
-            OK
-          </Button>
         </div>
       </template>
 

@@ -66,18 +66,21 @@ export function createGroup(
   });
 }
 
+/** A group's id is its path, with a slash in it for a nested one: the
+ *  whole id is one path segment of the URL, or the server would look for
+ *  a route it does not have. */
 export function renameGroup(
   id: string,
   name: string,
 ): Promise<{ group: GroupNode }> {
-  return api(`/api/groups/${id}`, {
+  return api(`/api/groups/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: JSON.stringify({ name }),
   });
 }
 
 export function deleteGroup(id: string): Promise<{ ok: boolean }> {
-  return api(`/api/groups/${id}`, { method: "DELETE" });
+  return api(`/api/groups/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export function fetchLibrary(params: {

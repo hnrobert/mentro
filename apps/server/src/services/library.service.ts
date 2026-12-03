@@ -24,6 +24,7 @@ import { ftsDeleteAsset, ftsDeleteTranslationsByAsset } from "../search/fts";
 import { logRemoved, logUpserted, unitIdsOfAsset } from "../search/bundle";
 import { publish } from "../lib/bus";
 import { canWrite, readableAssetIds } from "./acl.service";
+import { dirName } from "./group-name";
 import { poolAbs, poolRoot, readDirMeta } from "../storage/pool-paths";
 import type { AuthUser } from "../auth/tokens";
 import { ServiceError } from "../lib/errors";
@@ -117,25 +118,26 @@ export async function createGroup(
   name: string,
   parentId?: string,
 ): Promise<{ id: string; name: string }> {
-  if (!name?.trim()) throw new ServiceError(400, "name required");
-  const rel = parentId ? `${parentId}/${name.trim()}` : name.trim();
+  const clean = dirName(name);
+  const rel = parentId ? `${parentId}/${clean}` : clean;
   try {
     await fs.mkdir(poolAbs(rel), { recursive: true });
   } catch (err) {
     throw new ServiceError(400, String(err));
   }
-  return { id: rel, name: name.trim() };
+  return { id: rel, name: clean };
 }
 
-/** Rename a directory: mv + rewrite asset paths + re-log units. */
+/** Rename a directory: mv + rewrite asset paths + re-log units. The
+ *  group's id is its path, so a rename changes it — for every group
+ *  inside it as well. */
 export async function updateGroup(
   id: string,
   patch: { name?: string },
 ): Promise<{ id: string; name: string }> {
-  if (!patch.name?.trim()) throw new ServiceError(400, "name required");
+  const newName = dirName(patch.name);
   const parts = id.split("/");
   const oldName = parts[parts.length - 1]!;
-  const newName = patch.name.trim();
   if (oldName === newName) return { id, name: newName };
   const parent = parts.slice(0, -1).join("/");
   const newId = parent ? `${parent}/${newName}` : newName;
