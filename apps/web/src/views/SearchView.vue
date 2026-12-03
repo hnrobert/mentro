@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
+import Segmented from "@/components/ui/Segmented.vue";
 import { assistantStream, api, type AssistantSource } from "@/api/client";
 import MarkdownView from "@/components/MarkdownView.vue";
 import { useI18n } from "vue-i18n";
@@ -364,6 +365,22 @@ const advancedActive = computed(
     Boolean(mtimeTo.value) ||
     sortBy.value !== "relevance",
 );
+
+const SCOPE_OPTIONS = SCOPES.map((s) => ({ value: s.value, label: s.label }));
+const scopeModel = computed<string>({
+  get: () => scope.value,
+  set: (value) => {
+    scope.value = value as Scope;
+  },
+});
+
+/** Back to the defaults; the watchers above re-run the search. */
+function resetAdvanced(): void {
+  mtimeFrom.value = "";
+  mtimeTo.value = "";
+  sortBy.value = "relevance";
+  sortDir.value = "desc";
+}
 
 function advancedParams(): string {
   const parts: string[] = [];
@@ -852,41 +869,78 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
       </div>
     </div>
 
-    <!-- Filters: available BEFORE searching (scope + type + groups) -->
-    <div class="mb-6 flex flex-col items-center gap-3">
-      <div class="flex items-center gap-3">
-        <div
-          class="inline-flex overflow-hidden rounded-full border bg-background text-xs"
-          role="group"
+    <!-- Filters: the scope and the switches of the two panels on one
+         line, as wide as the search box; the kinds under them, centred on
+         the page so they hold one line; and a panel under those, on the
+         box's width again, when it is open. -->
+    <div class="mb-6 flex flex-col gap-2.5">
+      <div
+        class="mx-auto flex w-full max-w-xl flex-wrap items-center justify-center gap-2 sm:justify-between"
+      >
+        <Segmented
+          v-model="scopeModel"
+          :options="SCOPE_OPTIONS"
           aria-label="Search scope"
-        >
-          <button
-            v-for="sc in SCOPES"
-            :key="sc.value"
-            class="px-3 py-1.5 transition-colors"
-            :class="
-              scope === sc.value
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:bg-accent'
-            "
-            :aria-pressed="scope === sc.value"
-            @click="scope = sc.value"
+        />
+        <div class="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            :class="groupPanelOpen ? 'bg-accent' : ''"
+            :aria-expanded="groupPanelOpen"
+            @click="groupPanelOpen = !groupPanelOpen"
           >
-            {{ sc.label }}
-          </button>
+            <Library class="h-3.5 w-3.5" />
+            Groups
+            <span
+              v-if="groupFilterActive"
+              class="rounded-full bg-primary px-1.5 text-[11px] leading-4 text-primary-foreground"
+            >
+              {{ selectedGroups.size }}
+            </span>
+            <ChevronDown
+              class="h-3.5 w-3.5 transition-transform"
+              :class="groupPanelOpen ? '' : '-rotate-90'"
+            />
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            :class="advancedOpen ? 'bg-accent' : ''"
+            :aria-expanded="advancedOpen"
+            @click="advancedOpen = !advancedOpen"
+          >
+            <SlidersHorizontal class="h-3.5 w-3.5" />
+            Advanced
+            <span
+              v-if="advancedActive"
+              class="rounded-full bg-primary px-1.5 text-[11px] leading-4 text-primary-foreground"
+            >
+              •
+            </span>
+            <ChevronDown
+              class="h-3.5 w-3.5 transition-transform"
+              :class="advancedOpen ? '' : '-rotate-90'"
+            />
+          </Button>
         </div>
       </div>
 
-      <div class="flex flex-wrap justify-center gap-1.5">
+      <div
+        class="flex flex-wrap justify-center gap-1.5"
+        role="group"
+        aria-label="File type"
+      >
         <button
           v-for="f in KIND_FILTERS"
           :key="f.value"
-          class="rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors"
+          class="rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-40"
           :class="
             kindFilter === f.value
               ? 'border-primary bg-primary text-primary-foreground'
-              : 'border-transparent bg-muted/60 text-muted-foreground hover:bg-muted'
+              : 'border-transparent bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
           "
+          :aria-pressed="kindFilter === f.value"
           :disabled="f.value !== '' && searched && !kindCounts.has(f.value)"
           @click="kindFilter = f.value"
         >
@@ -900,155 +954,119 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
         </button>
       </div>
 
-      <div class="w-full">
-        <button
-          class="mx-auto flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent"
-          @click="groupPanelOpen = !groupPanelOpen"
-        >
-          <Library class="h-3.5 w-3.5" />
-          Groups
-          <span
-            v-if="groupFilterActive"
-            class="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground"
-          >
-            {{ selectedGroups.size }}
-          </span>
-          <ChevronDown
-            class="h-3.5 w-3.5 transition-transform"
-            :class="groupPanelOpen ? '' : '-rotate-90'"
-          />
-        </button>
-        <button
-          class="mx-auto flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-colors hover:bg-accent"
-          :class="
-            advancedActive
-              ? 'border-primary text-foreground'
-              : 'text-muted-foreground'
-          "
-          @click="advancedOpen = !advancedOpen"
-        >
-          <SlidersHorizontal class="h-3.5 w-3.5" />
-          Advanced
-          <span
-            v-if="advancedActive"
-            class="rounded-full bg-primary px-1.5 text-[11px] text-primary-foreground"
-          >
-            •
-          </span>
-          <ChevronDown
-            class="h-3.5 w-3.5 transition-transform"
-            :class="advancedOpen ? '' : '-rotate-90'"
-          />
-        </button>
-        <div
-          v-if="groupPanelOpen"
-          class="mt-2 rounded-lg border bg-muted/20 p-3"
-        >
-          <div
-            class="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2"
-          >
+      <div class="mx-auto w-full max-w-xl">
+        <!-- Groups: the directory tree, one column, so a group sits under
+             its parent. Parent picked = its groups searched with it. -->
+        <div v-if="groupPanelOpen" class="rounded-xl border bg-muted/30 p-3">
+          <div class="mb-2 flex items-center justify-between">
+            <span class="text-xs font-medium">Groups</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2"
+              :disabled="!groupFilterActive"
+              @click="clearGroups"
+            >
+              Clear
+            </Button>
+          </div>
+          <div class="max-h-64 overflow-y-auto pr-1">
             <label
               v-for="g in flattenGroups(groups)"
               :key="g.id"
-              class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs hover:bg-accent/50"
+              class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs transition-colors hover:bg-accent/60"
               :style="{ paddingLeft: `${g.depth * 14 + 6}px` }"
             >
               <input
                 type="checkbox"
+                class="h-4 w-4 shrink-0"
                 :checked="selectedGroups.has(g.id)"
                 @change="toggleGroup(g.id)"
               />
-              <span class="truncate">{{ g.name }}</span>
-              <span class="ml-auto text-[11px] text-muted-foreground">{{
-                g.fileCount
-              }}</span>
+              <span class="min-w-0 flex-1 truncate">{{ g.name }}</span>
+              <span
+                class="shrink-0 text-[11px] tabular-nums text-muted-foreground"
+              >
+                {{ g.fileCount }}
+              </span>
             </label>
             <label
-              class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs text-muted-foreground hover:bg-accent/50"
+              class="flex cursor-pointer items-center gap-2 rounded px-1.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent/60"
             >
               <input
                 type="checkbox"
+                class="h-4 w-4 shrink-0"
                 :checked="selectedGroups.has(UNGROUPED)"
                 @change="toggleGroup(UNGROUPED)"
               />
-              <span class="italic">Ungrouped</span>
-              <span class="ml-auto text-[11px]">{{ ungroupedCount }}</span>
+              <span class="min-w-0 flex-1 truncate italic">Ungrouped</span>
+              <span class="shrink-0 text-[11px] tabular-nums">
+                {{ ungroupedCount }}
+              </span>
             </label>
           </div>
-          <div class="mt-2 flex justify-end">
-            <button
-              class="text-[11px] text-muted-foreground hover:underline"
-              :disabled="!groupFilterActive"
-              @click="clearGroups"
-            >
-              clear
-            </button>
-          </div>
         </div>
-      </div>
 
-      <!-- Advanced panel: file-time filter + sort. The date inputs are
-           flex containers centred on their line: WebKit (Safari) stands
-           the date on the top of a box taller than its text otherwise;
+        <!-- Advanced: file-time filter + sort. The date inputs are flex
+           containers centred on their line: WebKit (Safari) stands the
+           date on the top of a box taller than its text otherwise;
            engines that centre anyway are left as they are. -->
-      <div
-        v-if="advancedOpen"
-        class="mt-2 w-full rounded-lg border bg-muted/20 p-3"
-      >
-        <div class="flex flex-wrap items-end gap-3 text-xs">
-          <label class="text-muted-foreground">
-            Modified from
-            <input
-              v-model="mtimeFrom"
-              type="date"
-              class="mt-1 flex h-8 items-center rounded-md border border-input bg-background px-2 text-sm"
-            />
-          </label>
-          <label class="text-muted-foreground">
-            to
-            <input
-              v-model="mtimeTo"
-              type="date"
-              class="mt-1 flex h-8 items-center rounded-md border border-input bg-background px-2 text-sm"
-            />
-          </label>
-          <label class="text-muted-foreground">
-            Sort by
-            <select
-              v-model="sortBy"
-              class="mt-1 block h-8 rounded-md border border-input bg-background px-2 text-sm"
+        <div v-if="advancedOpen" class="rounded-xl border bg-muted/30 p-3">
+          <div class="mb-3 flex items-center justify-between">
+            <span class="text-xs font-medium">Advanced</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2"
+              :disabled="!advancedActive"
+              @click="resetAdvanced"
             >
-              <option value="relevance">Relevance</option>
-              <option value="mtime">File time</option>
-            </select>
-          </label>
-          <label
-            class="text-muted-foreground"
-            :class="sortBy === 'mtime' ? '' : 'pointer-events-none opacity-40'"
-          >
-            Order
-            <select
-              v-model="sortDir"
-              class="mt-1 block h-8 rounded-md border border-input bg-background px-2 text-sm"
+              Reset
+            </Button>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="text-xs text-muted-foreground">
+              Modified from
+              <input
+                v-model="mtimeFrom"
+                type="date"
+                class="mt-1 flex h-8 w-full items-center rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              />
+            </label>
+            <label class="text-xs text-muted-foreground">
+              Modified to
+              <input
+                v-model="mtimeTo"
+                type="date"
+                class="mt-1 flex h-8 w-full items-center rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              />
+            </label>
+            <label class="text-xs text-muted-foreground">
+              Sort by
+              <select
+                v-model="sortBy"
+                class="mt-1 block h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              >
+                <option value="relevance">Relevance</option>
+                <option value="mtime">File time</option>
+              </select>
+            </label>
+            <label
+              class="text-xs text-muted-foreground"
+              :class="
+                sortBy === 'mtime' ? '' : 'pointer-events-none opacity-40'
+              "
             >
-              <option value="desc">Newest first</option>
-              <option value="asc">Oldest first</option>
-            </select>
-          </label>
-          <button
-            class="text-[11px] text-muted-foreground hover:underline"
-            :disabled="!advancedActive"
-            @click="
-              () => {
-                mtimeFrom = '';
-                mtimeTo = '';
-                sortBy = 'relevance';
-                sortDir = 'desc';
-              }
-            "
-          >
-            reset
-          </button>
+              Order
+              <select
+                v-model="sortDir"
+                class="mt-1 block h-8 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              >
+                <option value="desc">Newest first</option>
+                <option value="asc">Oldest first</option>
+              </select>
+            </label>
+          </div>
         </div>
       </div>
     </div>
