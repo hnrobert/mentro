@@ -52,10 +52,12 @@ export function flattenGroups(nodes: GroupNode[], depth = 0): GroupRow[] {
 
 // --- picking groups, as a tree of checkboxes --------------------------------
 //
-// A picked directory is in the selection with everything inside it. A
-// directory that is in the selection therefore stands for its whole
-// subtree, one that is not stands for none of it — or for some, which is
-// the dash. Nothing else is stored: a parent is read off its children.
+// A tick on a directory picks it with everything inside it, its own files
+// included. Picking what is inside does not pick the directory: its own
+// files are not chosen then, so it shows the dash — whether one part of
+// it is picked or every part. Unpicking a part takes the tick off the
+// directory above for the same reason. Only ticks are stored; the dash is
+// read off what is picked below.
 
 /** Every directory from `id` down, `id` first — or null for an id the
  *  tree does not hold. */
@@ -91,11 +93,12 @@ function ancestorsOf(
 }
 
 /** Pick or unpick a directory the way a tree of checkboxes works: it
- *  brings its whole subtree with it, on or off, and each ancestor ends
- *  up at what is picked below it — in the selection when all of it is,
- *  out when some or none is. An id the tree does not hold (the ungrouped
- *  files) is a plain checkbox. Answers a new set; `selected` is not
- *  changed. */
+ *  brings its whole subtree with it, on or off. What is above it is only
+ *  ever taken off — unpicking a part unpicks the directory that stood
+ *  for its whole subtree — never put on: picking every part of a
+ *  directory does not pick its own files. An id the tree does not hold
+ *  (the ungrouped files) is a plain checkbox. Answers a new set;
+ *  `selected` is not changed. */
 export function toggleGroupSelection(
   selected: ReadonlySet<string>,
   id: string,
@@ -117,15 +120,6 @@ export function toggleGroupSelection(
     return next;
   }
   for (const d of ids) next.add(d);
-  // …and an ancestor whose every child is now picked stands for its
-  // whole subtree again — as does one above it, if the same holds.
-  for (const ancestor of ancestorsOf(id, tree) ?? []) {
-    const whole = (ancestor.children ?? []).every((child) =>
-      next.has(child.id),
-    );
-    if (!whole) break;
-    next.add(ancestor.id);
-  }
   return next;
 }
 

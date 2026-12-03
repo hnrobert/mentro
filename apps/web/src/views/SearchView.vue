@@ -546,8 +546,10 @@ function clearGroups(): void {
 
 const groupFilterActive = computed(() => selectedGroups.value.size > 0);
 /** The directories that show the dash: a tick is being in the selection
- *  (see toggleGroupSelection), a dash having some, not all, of what is
- *  inside it picked. */
+ *  (see toggleGroupSelection) — the directory with everything inside it,
+ *  its own files too. A dash is the directory itself not picked while
+ *  something inside it is, all of it or part: its own files are not
+ *  being searched then. */
 const dashedGroups = computed(() =>
   partlyPickedDirectories(selectedGroups.value, groups.value),
 );

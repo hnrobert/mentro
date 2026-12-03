@@ -113,17 +113,21 @@ describe("toggleGroupSelection", () => {
     ]);
   });
 
-  it("picking the last missing part puts the parent back on the tick", () => {
-    expect(toggle([TALK], BRB)).toEqual(ALL_LAB);
-    // …up through every level whose parts are all picked
-    expect(toggle([TALK, OLD], BRB)).toEqual(ALL_LAB);
-    expect(toggle([POSTER], NOTES)).toEqual([NOTES, POSTER].sort());
+  it("picking the last missing part does not pick the directory: its own files are not", () => {
+    // Every part of 实验室ppt is picked here; the directory itself is not.
+    expect(toggle([TALK], BRB)).toEqual([BRB, OLD, TALK].sort());
+    expect(toggle([TALK, OLD], BRB)).toEqual([BRB, OLD, TALK].sort());
   });
 
-  it("picking one part of a directory leaves the directory itself off the tick", () => {
+  it("picking a part leaves the directory above it alone, whatever it held", () => {
     expect(toggle([], TALK)).toEqual([TALK]);
-    // …unless that was its last unpicked part: a single child all picked is the parent picked
-    expect(toggle([], OLD)).toEqual([BRB, OLD].sort());
+    // …even when that was the directory's only part
+    expect(toggle([], OLD)).toEqual([OLD]);
+  });
+
+  it("a dashed directory is picked whole by clicking it — its own files with the rest", () => {
+    expect(toggle([BRB, OLD, TALK], LAB)).toEqual(ALL_LAB);
+    expect(toggle([POSTER], NOTES)).toEqual([NOTES, POSTER].sort());
   });
 
   it("an id the tree does not hold is a plain checkbox", () => {
@@ -155,6 +159,16 @@ describe("partlyPickedDirectories", () => {
   it("is empty when nothing is picked, or only whole directories are", () => {
     expect(dashed([])).toEqual([]);
     expect(dashed(["本子"])).toEqual([]);
+  });
+
+  it("is a directory with every part picked: its own files are not picked", () => {
+    expect(
+      dashed([
+        "实验室ppt/from brb",
+        "实验室ppt/from brb/旧稿",
+        "实验室ppt/汇报",
+      ]),
+    ).toEqual(["实验室ppt"]);
   });
 
   it("is not a directory with nothing picked below it, even after some was", () => {
@@ -219,6 +233,14 @@ describe("pickedDirectories", () => {
       "实验室ppt/from brb/旧稿",
       "实验室ppt/汇报",
     ]);
+    // …all of them, when every part is picked and the directory is not
+    expect(
+      picked([
+        "实验室ppt/from brb",
+        "实验室ppt/from brb/旧稿",
+        "实验室ppt/汇报",
+      ]),
+    ).toEqual(["实验室ppt/from brb", "实验室ppt/汇报"]);
   });
 
   it("lists them in the tree's order, and keeps what is outside the tree", () => {
