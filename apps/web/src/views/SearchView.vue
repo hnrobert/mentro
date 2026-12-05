@@ -1106,12 +1106,17 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
       </div>
     </div>
 
-    <!-- AI overview (auto after search; Google-style) -->
+    <!-- AI overview (auto after search; Google-style). A box of one
+         height from its first moment: while it is still being written,
+         while it streams in, finished, cut short or failed — so the
+         results under it never move. What does not fit scrolls inside. -->
     <div
       v-if="searched && hits.length > 0"
       class="mb-6 w-full rounded-xl border bg-card text-left shadow-sm"
     >
-      <div class="flex items-center justify-between border-b px-3 py-1.5">
+      <!-- A fixed height: Stop, Retry or no button at all would each make
+           the row — and with it the card — a little taller or shorter. -->
+      <div class="flex h-9 items-center justify-between border-b px-3 py-1.5">
         <div class="flex min-w-0 items-center gap-2">
           <Sparkles class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           <span class="truncate text-xs font-medium text-muted-foreground">
@@ -1214,16 +1219,25 @@ async function rateAi(rating: "up" | "down"): Promise<void> {
         </span>
       </div>
 
-      <div
-        class="max-h-[24rem] overflow-y-auto px-4 py-3 text-sm leading-relaxed"
-      >
+      <div class="h-[24rem] overflow-y-auto px-4 py-3 text-sm leading-relaxed">
         <p v-if="aiError" class="text-destructive">{{ aiError }}</p>
-        <p
-          v-else-if="aiBusy && !aiText"
-          class="animate-pulse text-muted-foreground"
-        >
-          Generating AI overview…
-        </p>
+        <div v-else-if="aiBusy && !aiText" role="status">
+          <p class="animate-pulse text-muted-foreground">
+            Generating AI overview…
+          </p>
+          <!-- Stands in for the answer's lines until the first of them
+               arrives, so the room held for them reads as held, not empty. -->
+          <div class="mt-4 space-y-2.5" aria-hidden="true">
+            <div
+              v-for="(width, i) in [
+                96, 100, 92, 86, 100, 94, 88, 100, 78, 95, 98, 90, 84, 62,
+              ]"
+              :key="i"
+              class="h-3 animate-pulse rounded bg-muted"
+              :style="{ width: `${width}%` }"
+            />
+          </div>
+        </div>
         <template v-for="(l, li) in aiLines" :key="li">
           <div v-if="l.kind === 'query'" class="my-1">
             <button
